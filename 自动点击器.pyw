@@ -27,7 +27,7 @@ VK_ESC = 0x1B
 MOUSE_MOVE_THRESHOLD = 10          # 鼠标离开点击中心多少像素算「用户动手了」
 
 GEOM_FULL = "280x300"
-GEOM_BAR = "176x78"
+GEOM_BAR = "176x52"
 
 
 class POINT(ctypes.Structure):
@@ -76,6 +76,11 @@ class AutoClicker:
         self.lbl_title = tk.Label(self.title_bar, text="自动点击器", bg="#f0f0f0",
                                   font=("Microsoft YaHei", 9, "bold"))
         self.lbl_title.pack(side="left", padx=(8, 2))
+        # 状态圆点：绿=运行中，红=暂停/停止（含鼠标触发）
+        self.dot = tk.Canvas(self.title_bar, width=10, height=10, bg="#f0f0f0",
+                             highlightthickness=0)
+        self.dot.pack(side="left", padx=(0, 2))
+        self.dot_id = self.dot.create_oval(1, 1, 9, 9, fill="#e33", outline="")
         self.btn_fold = tk.Button(self.title_bar, text="▼", command=self.toggle_fold,
                                   width=2, font=("Microsoft YaHei", 8), bd=0)
         self.btn_fold.pack(side="right", padx=2)
@@ -128,17 +133,14 @@ class AutoClicker:
         tk.Label(self.full_frame, text="F8 开始/暂停 · F9 停止 · 移动鼠标自动停", fg="#aaa",
                  font=("Microsoft YaHei", 8)).pack()
 
-        # ---- 精简条（折叠后显示：开始/停止 + 短状态）----
+        # ---- 精简条（折叠后显示：只有开始/停止，状态看标题栏圆点）----
         self.bar_frame = tk.Frame(root)
         sbf = tk.Frame(self.bar_frame)
-        sbf.pack(pady=(6, 2))
+        sbf.pack(pady=(6, 4))
         self.btn_toggle_bar = tk.Button(sbf, text="▶ 开始", command=self.toggle, width=8)
         self.btn_toggle_bar.grid(row=0, column=0, padx=3)
         self.btn_stop_bar = tk.Button(sbf, text="■ 停止", command=self.stop, width=8)
         self.btn_stop_bar.grid(row=0, column=1, padx=3)
-        self.lbl_status_bar = tk.Label(self.bar_frame, text="待机 0/∞", fg="#333",
-                                       font=("Microsoft YaHei", 8))
-        self.lbl_status_bar.pack(pady=(0, 4))
         self.bar_frame.pack_forget()   # 默认展开
 
         # 监听全局热键（F8/F9）
@@ -304,13 +306,9 @@ class AutoClicker:
             state, color = "暂停/待机", "#333"
         self.lbl_status.config(text="%s · 已点 %d / %s" % (state, c, total), fg=color)
 
-        if self.running:
-            short = "运行中"
-        elif self.stop_reason == "mouse":
-            short = "鼠标停"
-        else:
-            short = "待机"
-        self.lbl_status_bar.config(text="%s %d/%s" % (short, c, total), fg=color)
+        # 标题栏圆点：运行绿、暂停/停止红（含鼠标触发的停止）
+        dot_color = "#2b2" if self.running else "#e33"
+        self.dot.itemconfig(self.dot_id, fill=dot_color)
         self.root.after(200, self.tick_status)
 
 
