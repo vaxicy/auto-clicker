@@ -1,49 +1,50 @@
-# 自动点击器
+# Auto Clicker
 
-一个 Windows 桌面悬浮小窗，用来在对话游戏等场景里自动点击。先用鼠标框出一个区域，工具会按设定间隔反复点击区域中心，不需要安装任何第三方库。
+[中文](README.zh-CN.md) | [English](README.md)
 
-## 功能
+A tiny always-on-top Windows helper that clicks the center of a screen region for you. Select an area with the mouse, set the count and interval, then start it with a button or hotkey. No third-party packages needed.
 
-- **区域框选**：点「① 框选区域」，鼠标变成十字后拖拽画框，松手即记录区域。
-- **中心点击**：每次点击落在框选区域的正中间。
-- **次数可设**：`次数` 填 `0` 表示一直点，填正整数则点够次数自动停。
-- **间隔可调**：`间隔(ms)` 默认 500 毫秒，最小 50 毫秒。
-- **随时控制**：开始 / 暂停 / 停止按钮，也支持全局热键。
-- **实时状态**：底部显示当前状态和已点击次数。
-- **零依赖**：只用 Python 标准库，点击通过 Windows API 直接发送。
+## Features
 
-## 快捷键
+- Drag to draw a selection box anywhere on screen.
+- Clicks the center of the selected region.
+- Set a click limit; `0` means unlimited.
+- Adjustable interval: 500 ms by default, 50 ms minimum.
+- Start, pause and stop from the window or with global hotkeys.
+- Live status shows the current state and click count.
+- Built only with Python standard library and Windows API.
 
-| 按键 | 作用 |
+## Quick start
+
+1. Run `自动点击器.pyw` on Windows with Python 3 installed. If double-clicking does nothing, run `pythonw 自动点击器.pyw` in a terminal.
+2. Click `① 框选区域` (Select region), then drag on the screen to draw a box. Boxes smaller than 10×10 pixels are ignored.
+3. Set the count and interval. `0` keeps clicking until you stop it; the interval must be at least 50 ms.
+4. Click `▶ 开始 (F8)` (Start) or press `F8` to begin.
+5. Press `F8` to pause. Press `F9` or click `■ 停止 (F9)` to stop and reset the counter.
+
+The window stays on top, so you can keep using other apps while it runs.
+
+## Hotkeys
+
+| Key | Action |
 | --- | --- |
-| `F8` | 开始 / 暂停 |
-| `F9` | 停止并清零计数 |
-| `ESC` | 取消当前框选 |
+| `F8` | Start / pause |
+| `F9` | Stop and reset the counter |
+| `Esc` | Cancel the current selection |
 
-## 使用方法
+## Files
 
-1. 双击 `自动点击器.pyw` 运行（需要 Windows 且已安装 Python 3）。
-   - 如果双击没有反应，可在命令行执行：`pythonw 自动点击器.pyw`
-2. 点「① 框选区域」，在屏幕上拖出一个框。框太小（小于 10×10 像素）会被忽略。
-3. 填好次数和间隔。`0` 表示无限次，间隔最低 50 毫秒。
-4. 点「▶ 开始」或按 `F8`，开始自动点击。
-5. 需要暂停按 `F8`，彻底停止并清零按 `F9` 或点「■ 停止」。
-
-小窗会一直置顶，点击运行期间可以照常操作其它窗口。
-
-## 文件说明
-
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| `自动点击器.pyw` | 主程序，双击即可运行 |
+| `自动点击器.pyw` | Main program, double-click to run |
 
-## 环境要求
+## Requirements
 
-- Windows 系统（使用 `user32.dll` 的 `mouse_event` / `SetCursorPos`）
-- Python 3（仅用标准库：`ctypes`、`threading`、`time`、`tkinter`）
+- Windows (uses `user32.dll` `mouse_event` / `SetCursorPos`)
+- Python 3 (standard library only: `ctypes`, `threading`, `time`, `tkinter`)
 
-## 注意
+## Notes
 
-- 点击位置是屏幕绝对坐标，框选后不要改变分辨率或缩放比例。
-- 热键是全局监听的，运行期间按 `F8` / `F9` 都会生效。
-- 本工具只在本地运行，不联网、不收集任何数据。
+- Click position uses absolute screen coordinates. Avoid changing display resolution or scaling after selecting the region.
+- Hotkeys are global while the tool is running.
+- Everything runs locally. No network access, no data collection.
