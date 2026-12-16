@@ -11,8 +11,9 @@ A tiny always-on-top Windows helper that clicks the center of a screen region fo
 - Set a click limit; `0` means unlimited.
 - Adjustable interval: 500 ms by default, 50 ms minimum.
 - **Stop on mouse move**: on by default. While running, move the cursor more than 10 px away from the click point and it stops and resets at once; the status bar says why. Uncheck it to disable.
+- **Collapse to a slim bar**: click `▼` at the top-right to shrink the panel to a thin strip with just Start / Stop and the status line, so it stays out of your game. Click `▲` to expand back.
 - Start, pause and stop from the window or with global hotkeys.
-- Live status shows the current state and click count.
+- Both the full panel and the slim bar show live state and click count; their buttons stay in sync.
 - Built only with Python standard library and Windows API.
 
 ## Quick start
@@ -23,8 +24,9 @@ A tiny always-on-top Windows helper that clicks the center of a screen region fo
 4. Leave `Stop on mouse move` checked if you want the mouse to stop it; uncheck it to require a manual stop.
 5. Click `▶ 开始 (F8)` (Start) or press `F8` to begin.
 6. To stop, move the cursor more than 10 px away from the click point — or press `F9`, click `■ 停止 (F9)`, or press `F8` to pause.
+7. If the panel blocks your view, click `▼` at the top-right to collapse it into a slim bar with just Start / Stop and the status; click `▲` to expand when you need to change settings.
 
-The window stays on top, so you can keep using other apps while it runs. Stop-on-mouse-move is only active while running; moving the mouse while paused or idle does nothing.
+The window stays on top, so you can keep using other apps while it runs. Stop-on-mouse-move is only active while running; moving the mouse while paused or idle does nothing. In collapsed mode, selecting a region prompts you to expand first.
 
 ## Hotkeys
 

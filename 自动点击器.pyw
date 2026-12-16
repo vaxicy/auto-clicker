@@ -8,6 +8,7 @@
 - 控制：开始/暂停 按钮 + F8；停止 按钮 + F9；ESC 取消框选
 - 动鼠标自动停止：勾选后，鼠标被挪离点击中心超过 10px 就自动停（默认开）
 - 取消选框：一键清空已选区域
+- 折叠：点右上角 ▼/▲ 把面板收成只剩开始/停止的精简条，不挡游戏
 - 点击用 Windows API 直接发，不依赖任何第三方库
 """
 import ctypes
@@ -25,6 +26,9 @@ VK_F9 = 0x78
 VK_ESC = 0x1B
 
 MOUSE_MOVE_THRESHOLD = 10          # 鼠标离开点击中心多少像素算「用户动手了」
+
+GEOM_FULL = "290x310"
+GEOM_BAR = "200x85"
 
 
 class POINT(ctypes.Structure):
@@ -51,7 +55,7 @@ class AutoClicker:
     def __init__(self, root):
         self.root = root
         root.title("自动点击器")
-        root.geometry("290x290")
+        root.geometry(GEOM_FULL)
         root.attributes("-topmost", True)
         root.resizable(False, False)
 
@@ -62,23 +66,34 @@ class AutoClicker:
         self.stop_hotkey = False
         self.stop_reason = ""       # "mouse" 表示因鼠标移动自动停止
         self.mouse_watch = tk.BooleanVar(value=True)   # 动鼠标自动停止，默认开
+        self.folded = False
 
-        # ---- UI ----
-        tk.Label(root, text="自动点击器", font=("Microsoft YaHei", 11, "bold")).pack(pady=(10, 6))
+        # ---- 折叠按钮（始终显示，展开/收起都靠它）----
+        self.btn_fold = tk.Button(root, text="▼", command=self.toggle_fold,
+                                  font=("Microsoft YaHei", 9), width=3)
+        self.btn_fold.pack(side="top", anchor="e", padx=6, pady=(4, 0))
 
-        rf = tk.Frame(root)
+        # ---- 完整面板 ----
+        self.full_frame = tk.Frame(root)
+        self.full_frame.pack()
+
+        tk.Label(self.full_frame, text="自动点击器",
+                 font=("Microsoft YaHei", 11, "bold")).pack(pady=(0, 6))
+
+        rf = tk.Frame(self.full_frame)
         rf.pack()
         self.btn_pick = tk.Button(rf, text="① 框选区域", command=self.pick_region, width=11)
         self.btn_pick.grid(row=0, column=0, padx=(0, 3))
         self.btn_clear = tk.Button(rf, text="✕ 取消选框", command=self.clear_region, width=11)
         self.btn_clear.grid(row=0, column=1, padx=(3, 0))
-        self.lbl_region = tk.Label(root, text="区域：未设置", fg="#888", font=("Microsoft YaHei", 9))
+        self.lbl_region = tk.Label(self.full_frame, text="区域：未设置", fg="#888",
+                                   font=("Microsoft YaHei", 9))
         self.lbl_region.pack(pady=(2, 6))
 
-        tk.Checkbutton(root, text="动鼠标自动停止", variable=self.mouse_watch,
+        tk.Checkbutton(self.full_frame, text="动鼠标自动停止", variable=self.mouse_watch,
                        font=("Microsoft YaHei", 9), anchor="w").pack(fill="x", padx=48)
 
-        frm = tk.Frame(root)
+        frm = tk.Frame(self.full_frame)
         frm.pack()
         tk.Label(frm, text="次数(0=无限)").grid(row=0, column=0, sticky="e", padx=(0, 4))
         self.e_limit = tk.Entry(frm, width=8)
@@ -90,21 +105,54 @@ class AutoClicker:
         self.e_delay.insert(0, "500")
         self.e_delay.grid(row=1, column=1, pady=6)
 
-        bf = tk.Frame(root)
+        bf = tk.Frame(self.full_frame)
         bf.pack(pady=(10, 4))
         self.btn_toggle = tk.Button(bf, text="▶ 开始 (F8)", command=self.toggle, width=12)
         self.btn_toggle.grid(row=0, column=0, padx=3)
         self.btn_stop = tk.Button(bf, text="■ 停止 (F9)", command=self.stop, width=12)
         self.btn_stop.grid(row=0, column=1, padx=3)
 
-        self.lbl_status = tk.Label(root, text="待机 · 已点 0", fg="#333", font=("Microsoft YaHei", 10))
+        self.lbl_status = tk.Label(self.full_frame, text="待机 · 已点 0", fg="#333",
+                                   font=("Microsoft YaHei", 10))
         self.lbl_status.pack(pady=(6, 2))
-        tk.Label(root, text="F8 开始/暂停 · F9 停止 · 移动鼠标自动停", fg="#aaa",
+        tk.Label(self.full_frame, text="F8 开始/暂停 · F9 停止 · 移动鼠标自动停", fg="#aaa",
                  font=("Microsoft YaHei", 8)).pack()
+
+        # ---- 精简条（折叠后显示：只有开始/停止 + 状态）----
+        self.bar_frame = tk.Frame(root)
+        sbf = tk.Frame(self.bar_frame)
+        sbf.pack(pady=(4, 2))
+        self.btn_toggle_bar = tk.Button(sbf, text="▶ 开始", command=self.toggle, width=8)
+        self.btn_toggle_bar.grid(row=0, column=0, padx=3)
+        self.btn_stop_bar = tk.Button(sbf, text="■ 停止", command=self.stop, width=8)
+        self.btn_stop_bar.grid(row=0, column=1, padx=3)
+        self.lbl_status_bar = tk.Label(self.bar_frame, text="待机 · 已点 0", fg="#333",
+                                       font=("Microsoft YaHei", 9))
+        self.lbl_status_bar.pack(pady=(0, 4))
+        self.bar_frame.pack_forget()   # 默认展开
 
         # 监听全局热键（F8/F9）
         threading.Thread(target=self.hotkey_loop, daemon=True).start()
         self.tick_status()
+
+    # ---------- 折叠 ----------
+    def toggle_fold(self):
+        self.folded = not self.folded
+        if self.folded:
+            self.full_frame.pack_forget()
+            self.bar_frame.pack()
+            self.btn_fold.config(text="▲")
+            self.root.geometry(GEOM_BAR)
+        else:
+            self.bar_frame.pack_forget()
+            self.full_frame.pack()
+            self.btn_fold.config(text="▼")
+            self.root.geometry(GEOM_FULL)
+
+    def sync_toggle_text(self, text):
+        """完整面板和精简条的开始按钮共用一套状态，精简条去掉 (F8) 后缀。"""
+        self.btn_toggle.config(text=text)
+        self.btn_toggle_bar.config(text=text.replace(" (F8)", ""))
 
     # ---------- 热键 ----------
     def hotkey_loop(self):
@@ -170,14 +218,14 @@ class AutoClicker:
     def toggle(self):
         if self.running:
             self.running = False
-            self.btn_toggle.config(text="▶ 继续 (F8)")
+            self.sync_toggle_text("▶ 继续 (F8)")
         else:
             if not self.region:
-                messagebox.showwarning("未设置区域", "请先点「① 框选区域」画一个框。")
+                messagebox.showwarning("未设置区域", "请先展开面板点「① 框选区域」画一个框。")
                 return
             self.stop_reason = ""
             self.running = True
-            self.btn_toggle.config(text="⏸ 暂停 (F8)")
+            self.sync_toggle_text("⏸ 暂停 (F8)")
             threading.Thread(target=self.click_loop, daemon=True).start()
 
     def stop(self, reason=""):
@@ -185,7 +233,7 @@ class AutoClicker:
         self.stop_reason = reason
         with self.lock:
             self.count = 0
-        self.btn_toggle.config(text="▶ 开始 (F8)")
+        self.sync_toggle_text("▶ 开始 (F8)")
 
     def click_loop(self):
         while self.running:
@@ -198,7 +246,7 @@ class AutoClicker:
             with self.lock:
                 if limit > 0 and self.count >= limit:
                     self.running = False
-                    self.root.after(0, lambda: self.btn_toggle.config(text="▶ 开始 (F8)"))
+                    self.root.after(0, lambda: self.sync_toggle_text("▶ 开始 (F8)"))
                     break
                 self.count += 1
 
@@ -236,7 +284,9 @@ class AutoClicker:
         else:
             state = "暂停/待机"
             color = "#333"
-        self.lbl_status.config(text="%s · 已点 %d / %s" % (state, c, total), fg=color)
+        text = "%s · 已点 %d / %s" % (state, c, total)
+        self.lbl_status.config(text=text, fg=color)
+        self.lbl_status_bar.config(text=text, fg=color)
         self.root.after(200, self.tick_status)
 
 
