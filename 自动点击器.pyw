@@ -27,7 +27,7 @@ VK_ESC = 0x1B
 MOUSE_MOVE_THRESHOLD = 10          # 鼠标离开点击中心多少像素算「用户动手了」
 
 GEOM_FULL = "280x300"
-GEOM_BAR = "176x52"
+GEOM_BAR = "176x68"
 
 
 class POINT(ctypes.Structure):
