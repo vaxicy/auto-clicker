@@ -1,14 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-自动点击器 —— 桌面悬浮小窗（对话游戏用）
+自动点击器 —— 桌面悬浮工具条（对话游戏用）
+- 无边框：自绘标题栏，可拖拽移动，带折叠 ▼/▲ 和关闭 ✕
 - 区域框选：点「框选区域」→ 鼠标变十字 → 拖拽画框 → 自动记录
-- 点击位置：区域中心
-- 次数：0 = 无限
-- 间隔：默认 500ms
+- 点击位置：区域中心；次数 0 = 无限；间隔默认 500ms
 - 控制：开始/暂停 按钮 + F8；停止 按钮 + F9；ESC 取消框选
 - 动鼠标自动停止：勾选后，鼠标被挪离点击中心超过 10px 就自动停（默认开）
 - 取消选框：一键清空已选区域
-- 折叠：点右上角 ▼/▲ 把面板收成只剩开始/停止的精简条，不挡游戏
+- 折叠：收成只剩开始/停止的精简条，不挡游戏
 - 点击用 Windows API 直接发，不依赖任何第三方库
 """
 import ctypes
@@ -27,8 +26,8 @@ VK_ESC = 0x1B
 
 MOUSE_MOVE_THRESHOLD = 10          # 鼠标离开点击中心多少像素算「用户动手了」
 
-GEOM_FULL = "290x310"
-GEOM_BAR = "200x85"
+GEOM_FULL = "280x300"
+GEOM_BAR = "176x78"
 
 
 class POINT(ctypes.Structure):
@@ -56,6 +55,7 @@ class AutoClicker:
         self.root = root
         root.title("自动点击器")
         root.geometry(GEOM_FULL)
+        root.overrideredirect(True)            # 无系统标题栏
         root.attributes("-topmost", True)
         root.resizable(False, False)
 
@@ -67,21 +67,31 @@ class AutoClicker:
         self.stop_reason = ""       # "mouse" 表示因鼠标移动自动停止
         self.mouse_watch = tk.BooleanVar(value=True)   # 动鼠标自动停止，默认开
         self.folded = False
+        self._drag_x = self._drag_y = 0
 
-        # ---- 折叠按钮（始终显示，展开/收起都靠它）----
-        self.btn_fold = tk.Button(root, text="▼", command=self.toggle_fold,
-                                  font=("Microsoft YaHei", 9), width=3)
-        self.btn_fold.pack(side="top", anchor="e", padx=6, pady=(4, 0))
+        # ---- 自绘标题栏（拖拽 / 折叠 / 关闭）----
+        self.title_bar = tk.Frame(root, bg="#f0f0f0", height=24)
+        self.title_bar.pack(fill="x")
+        self.title_bar.pack_propagate(False)
+        self.lbl_title = tk.Label(self.title_bar, text="自动点击器", bg="#f0f0f0",
+                                  font=("Microsoft YaHei", 9, "bold"))
+        self.lbl_title.pack(side="left", padx=(8, 2))
+        self.btn_fold = tk.Button(self.title_bar, text="▼", command=self.toggle_fold,
+                                  width=2, font=("Microsoft YaHei", 8), bd=0)
+        self.btn_fold.pack(side="right", padx=2)
+        self.btn_close = tk.Button(self.title_bar, text="✕", command=root.destroy,
+                                   width=2, font=("Microsoft YaHei", 8), bd=0, fg="#c30")
+        self.btn_close.pack(side="right", padx=(2, 4))
+        for w in (self.title_bar, self.lbl_title):
+            w.bind("<ButtonPress-1>", self.drag_start)
+            w.bind("<B1-Motion>", self.drag_move)
 
         # ---- 完整面板 ----
         self.full_frame = tk.Frame(root)
         self.full_frame.pack()
 
-        tk.Label(self.full_frame, text="自动点击器",
-                 font=("Microsoft YaHei", 11, "bold")).pack(pady=(0, 6))
-
         rf = tk.Frame(self.full_frame)
-        rf.pack()
+        rf.pack(pady=(8, 0))
         self.btn_pick = tk.Button(rf, text="① 框选区域", command=self.pick_region, width=11)
         self.btn_pick.grid(row=0, column=0, padx=(0, 3))
         self.btn_clear = tk.Button(rf, text="✕ 取消选框", command=self.clear_region, width=11)
@@ -106,7 +116,7 @@ class AutoClicker:
         self.e_delay.grid(row=1, column=1, pady=6)
 
         bf = tk.Frame(self.full_frame)
-        bf.pack(pady=(10, 4))
+        bf.pack(pady=(8, 4))
         self.btn_toggle = tk.Button(bf, text="▶ 开始 (F8)", command=self.toggle, width=12)
         self.btn_toggle.grid(row=0, column=0, padx=3)
         self.btn_stop = tk.Button(bf, text="■ 停止 (F9)", command=self.stop, width=12)
@@ -114,26 +124,35 @@ class AutoClicker:
 
         self.lbl_status = tk.Label(self.full_frame, text="待机 · 已点 0", fg="#333",
                                    font=("Microsoft YaHei", 10))
-        self.lbl_status.pack(pady=(6, 2))
+        self.lbl_status.pack(pady=(4, 2))
         tk.Label(self.full_frame, text="F8 开始/暂停 · F9 停止 · 移动鼠标自动停", fg="#aaa",
                  font=("Microsoft YaHei", 8)).pack()
 
-        # ---- 精简条（折叠后显示：只有开始/停止 + 状态）----
+        # ---- 精简条（折叠后显示：开始/停止 + 短状态）----
         self.bar_frame = tk.Frame(root)
         sbf = tk.Frame(self.bar_frame)
-        sbf.pack(pady=(4, 2))
+        sbf.pack(pady=(6, 2))
         self.btn_toggle_bar = tk.Button(sbf, text="▶ 开始", command=self.toggle, width=8)
         self.btn_toggle_bar.grid(row=0, column=0, padx=3)
         self.btn_stop_bar = tk.Button(sbf, text="■ 停止", command=self.stop, width=8)
         self.btn_stop_bar.grid(row=0, column=1, padx=3)
-        self.lbl_status_bar = tk.Label(self.bar_frame, text="待机 · 已点 0", fg="#333",
-                                       font=("Microsoft YaHei", 9))
+        self.lbl_status_bar = tk.Label(self.bar_frame, text="待机 0/∞", fg="#333",
+                                       font=("Microsoft YaHei", 8))
         self.lbl_status_bar.pack(pady=(0, 4))
         self.bar_frame.pack_forget()   # 默认展开
 
         # 监听全局热键（F8/F9）
         threading.Thread(target=self.hotkey_loop, daemon=True).start()
         self.tick_status()
+
+    # ---------- 拖拽 ----------
+    def drag_start(self, event):
+        self._drag_x, self._drag_y = event.x, event.y
+
+    def drag_move(self, event):
+        x = self.root.winfo_x() + event.x - self._drag_x
+        y = self.root.winfo_y() + event.y - self._drag_y
+        self.root.geometry("+%d+%d" % (x, y))
 
     # ---------- 折叠 ----------
     def toggle_fold(self):
@@ -142,11 +161,13 @@ class AutoClicker:
             self.full_frame.pack_forget()
             self.bar_frame.pack()
             self.btn_fold.config(text="▲")
+            self.lbl_title.config(text="点击器")
             self.root.geometry(GEOM_BAR)
         else:
             self.bar_frame.pack_forget()
             self.full_frame.pack()
             self.btn_fold.config(text="▼")
+            self.lbl_title.config(text="自动点击器")
             self.root.geometry(GEOM_FULL)
 
     def sync_toggle_text(self, text):
@@ -276,17 +297,20 @@ class AutoClicker:
             limit = 0
         total = str(limit) if limit > 0 else "∞"
         if self.running:
-            state = "运行中"
-            color = "#080"
+            state, color = "运行中", "#080"
         elif self.stop_reason == "mouse":
-            state = "已停止（检测到鼠标移动）"
-            color = "#c30"
+            state, color = "已停止（检测到鼠标移动）", "#c30"
         else:
-            state = "暂停/待机"
-            color = "#333"
-        text = "%s · 已点 %d / %s" % (state, c, total)
-        self.lbl_status.config(text=text, fg=color)
-        self.lbl_status_bar.config(text=text, fg=color)
+            state, color = "暂停/待机", "#333"
+        self.lbl_status.config(text="%s · 已点 %d / %s" % (state, c, total), fg=color)
+
+        if self.running:
+            short = "运行中"
+        elif self.stop_reason == "mouse":
+            short = "鼠标停"
+        else:
+            short = "待机"
+        self.lbl_status_bar.config(text="%s %d/%s" % (short, c, total), fg=color)
         self.root.after(200, self.tick_status)
 
 
