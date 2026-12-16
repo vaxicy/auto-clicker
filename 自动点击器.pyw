@@ -26,8 +26,8 @@ VK_ESC = 0x1B
 
 MOUSE_MOVE_THRESHOLD = 10          # 鼠标离开点击中心多少像素算「用户动手了」
 
-GEOM_FULL = "280x300"
-GEOM_BAR = "176x68"
+GEOM_FULL = "280x302"
+GEOM_BAR = "176x70"
 
 
 class POINT(ctypes.Structure):
@@ -70,7 +70,7 @@ class AutoClicker:
         self._drag_x = self._drag_y = 0
 
         # ---- 自绘标题栏（拖拽 / 折叠 / 关闭）----
-        self.title_bar = tk.Frame(root, bg="#f0f0f0", height=24)
+        self.title_bar = tk.Frame(root, bg="#f0f0f0", height=26)
         self.title_bar.pack(fill="x")
         self.title_bar.pack_propagate(False)
         self.lbl_title = tk.Label(self.title_bar, text="自动点击器", bg="#f0f0f0",
@@ -83,10 +83,10 @@ class AutoClicker:
         self.dot_id = self.dot.create_oval(1, 1, 9, 9, fill="#e33", outline="")
         self.btn_fold = tk.Button(self.title_bar, text="▼", command=self.toggle_fold,
                                   width=2, font=("Microsoft YaHei", 8), bd=0)
-        self.btn_fold.pack(side="right", padx=2)
+        self.btn_fold.pack(side="right", anchor="n", padx=2, pady=(1, 0))
         self.btn_close = tk.Button(self.title_bar, text="✕", command=root.destroy,
                                    width=2, font=("Microsoft YaHei", 8), bd=0, fg="#c30")
-        self.btn_close.pack(side="right", padx=(2, 4))
+        self.btn_close.pack(side="right", anchor="n", padx=(2, 4), pady=(1, 0))
         for w in (self.title_bar, self.lbl_title):
             w.bind("<ButtonPress-1>", self.drag_start)
             w.bind("<B1-Motion>", self.drag_move)
