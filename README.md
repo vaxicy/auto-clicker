@@ -2,14 +2,15 @@
 
 [中文](README.zh-CN.md) | [English](README.md)
 
-A tiny always-on-top Windows helper that clicks the center of a screen region for you. Select an area with the mouse, set the count and interval, then start it with a button or hotkey. No third-party packages needed.
+A tiny always-on-top Windows helper that clicks the center of a screen region for you. Select an area with the mouse, set the count and interval, then start it with a button or hotkey. Can't reach the stop button in time? Just move the mouse and it stops itself. No third-party packages needed.
 
 ## Features
 
-- Drag to draw a selection box anywhere on screen.
+- Drag to draw a selection box anywhere on screen; hit `✕ Clear region` to discard and reselect.
 - Clicks the center of the selected region.
 - Set a click limit; `0` means unlimited.
 - Adjustable interval: 500 ms by default, 50 ms minimum.
+- **Stop on mouse move**: on by default. While running, move the cursor more than 10 px away from the click point and it stops and resets at once; the status bar says why. Uncheck it to disable.
 - Start, pause and stop from the window or with global hotkeys.
 - Live status shows the current state and click count.
 - Built only with Python standard library and Windows API.
@@ -17,12 +18,13 @@ A tiny always-on-top Windows helper that clicks the center of a screen region fo
 ## Quick start
 
 1. Run `自动点击器.pyw` on Windows with Python 3 installed. If double-clicking does nothing, run `pythonw 自动点击器.pyw` in a terminal.
-2. Click `① 框选区域` (Select region), then drag on the screen to draw a box. Boxes smaller than 10×10 pixels are ignored.
+2. Click `① 框选区域` (Select region), then drag on the screen to draw a box. Boxes smaller than 10×10 pixels are ignored. Picked wrong? Click `✕ Clear region` to start over.
 3. Set the count and interval. `0` keeps clicking until you stop it; the interval must be at least 50 ms.
-4. Click `▶ 开始 (F8)` (Start) or press `F8` to begin.
-5. Press `F8` to pause. Press `F9` or click `■ 停止 (F9)` to stop and reset the counter.
+4. Leave `Stop on mouse move` checked if you want the mouse to stop it; uncheck it to require a manual stop.
+5. Click `▶ 开始 (F8)` (Start) or press `F8` to begin.
+6. To stop, move the cursor more than 10 px away from the click point — or press `F9`, click `■ 停止 (F9)`, or press `F8` to pause.
 
-The window stays on top, so you can keep using other apps while it runs.
+The window stays on top, so you can keep using other apps while it runs. Stop-on-mouse-move is only active while running; moving the mouse while paused or idle does nothing.
 
 ## Hotkeys
 
@@ -47,4 +49,6 @@ The window stays on top, so you can keep using other apps while it runs.
 
 - Click position uses absolute screen coordinates. Avoid changing display resolution or scaling after selecting the region.
 - Hotkeys are global while the tool is running.
+- Stop-on-mouse-move measures against the click center: the program moves the cursor back to the center on every click, so only a manual move of more than 10 px counts — the normal clicking loop never triggers it.
+- Toggling the checkbox takes effect immediately, even mid-run.
 - Everything runs locally. No network access, no data collection.

@@ -6,6 +6,8 @@
 - 次数：0 = 无限
 - 间隔：默认 500ms
 - 控制：开始/暂停 按钮 + F8；停止 按钮 + F9；ESC 取消框选
+- 动鼠标自动停止：勾选后，鼠标被挪离点击中心超过 10px 就自动停（默认开）
+- 取消选框：一键清空已选区域
 - 点击用 Windows API 直接发，不依赖任何第三方库
 """
 import ctypes
@@ -22,9 +24,21 @@ VK_F8 = 0x77
 VK_F9 = 0x78
 VK_ESC = 0x1B
 
+MOUSE_MOVE_THRESHOLD = 10          # 鼠标离开点击中心多少像素算「用户动手了」
+
+
+class POINT(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
 
 def key_pressed(vk):
     return (user32.GetAsyncKeyState(vk) & 0x8000) != 0
+
+
+def get_cursor_pos():
+    pt = POINT()
+    user32.GetCursorPos(ctypes.byref(pt))
+    return pt.x, pt.y
 
 
 def do_click(x, y):
@@ -37,7 +51,7 @@ class AutoClicker:
     def __init__(self, root):
         self.root = root
         root.title("自动点击器")
-        root.geometry("270x250")
+        root.geometry("290x290")
         root.attributes("-topmost", True)
         root.resizable(False, False)
 
@@ -46,14 +60,23 @@ class AutoClicker:
         self.count = 0
         self.lock = threading.Lock()
         self.stop_hotkey = False
+        self.stop_reason = ""       # "mouse" 表示因鼠标移动自动停止
+        self.mouse_watch = tk.BooleanVar(value=True)   # 动鼠标自动停止，默认开
 
         # ---- UI ----
         tk.Label(root, text="自动点击器", font=("Microsoft YaHei", 11, "bold")).pack(pady=(10, 6))
 
-        self.btn_pick = tk.Button(root, text="① 框选区域", command=self.pick_region, width=22)
-        self.btn_pick.pack()
+        rf = tk.Frame(root)
+        rf.pack()
+        self.btn_pick = tk.Button(rf, text="① 框选区域", command=self.pick_region, width=11)
+        self.btn_pick.grid(row=0, column=0, padx=(0, 3))
+        self.btn_clear = tk.Button(rf, text="✕ 取消选框", command=self.clear_region, width=11)
+        self.btn_clear.grid(row=0, column=1, padx=(3, 0))
         self.lbl_region = tk.Label(root, text="区域：未设置", fg="#888", font=("Microsoft YaHei", 9))
-        self.lbl_region.pack(pady=(2, 8))
+        self.lbl_region.pack(pady=(2, 6))
+
+        tk.Checkbutton(root, text="动鼠标自动停止", variable=self.mouse_watch,
+                       font=("Microsoft YaHei", 9), anchor="w").pack(fill="x", padx=48)
 
         frm = tk.Frame(root)
         frm.pack()
@@ -75,8 +98,8 @@ class AutoClicker:
         self.btn_stop.grid(row=0, column=1, padx=3)
 
         self.lbl_status = tk.Label(root, text="待机 · 已点 0", fg="#333", font=("Microsoft YaHei", 10))
-        self.lbl_status.pack(pady=(8, 2))
-        tk.Label(root, text="F8 开始/暂停 · F9 停止 · ESC 取消框选", fg="#aaa",
+        self.lbl_status.pack(pady=(6, 2))
+        tk.Label(root, text="F8 开始/暂停 · F9 停止 · 移动鼠标自动停", fg="#aaa",
                  font=("Microsoft YaHei", 8)).pack()
 
         # 监听全局热键（F8/F9）
@@ -138,6 +161,11 @@ class AutoClicker:
         ov.bind("<Escape>", cancel)
         ov.focus_set()
 
+    def clear_region(self):
+        self.stop()
+        self.region = None
+        self.lbl_region.config(text="区域：未设置（已取消）", fg="#888")
+
     # ---------- 控制 ----------
     def toggle(self):
         if self.running:
@@ -147,12 +175,14 @@ class AutoClicker:
             if not self.region:
                 messagebox.showwarning("未设置区域", "请先点「① 框选区域」画一个框。")
                 return
+            self.stop_reason = ""
             self.running = True
             self.btn_toggle.config(text="⏸ 暂停 (F8)")
             threading.Thread(target=self.click_loop, daemon=True).start()
 
-    def stop(self):
+    def stop(self, reason=""):
         self.running = False
+        self.stop_reason = reason
         with self.lock:
             self.count = 0
         self.btn_toggle.config(text="▶ 开始 (F8)")
@@ -173,8 +203,21 @@ class AutoClicker:
                 self.count += 1
 
             x1, y1, x2, y2 = self.region
-            do_click((x1 + x2) // 2, (y1 + y2) // 2)
-            time.sleep(delay / 1000.0)
+            cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+            do_click(cx, cy)
+
+            # 在间隔里分段睡眠，顺便盯着鼠标有没有被挪离点击中心
+            waited = 0.0
+            step = 0.02
+            while waited < delay / 1000.0 and self.running:
+                time.sleep(step)
+                waited += step
+                if not self.mouse_watch.get():
+                    continue
+                mx, my = get_cursor_pos()
+                if abs(mx - cx) > MOUSE_MOVE_THRESHOLD or abs(my - cy) > MOUSE_MOVE_THRESHOLD:
+                    self.root.after(0, lambda: self.stop("mouse"))
+                    return
 
     def tick_status(self):
         with self.lock:
@@ -184,8 +227,16 @@ class AutoClicker:
         except ValueError:
             limit = 0
         total = str(limit) if limit > 0 else "∞"
-        state = "运行中" if self.running else "暂停/待机"
-        self.lbl_status.config(text="%s · 已点 %d / %s" % (state, c, total))
+        if self.running:
+            state = "运行中"
+            color = "#080"
+        elif self.stop_reason == "mouse":
+            state = "已停止（检测到鼠标移动）"
+            color = "#c30"
+        else:
+            state = "暂停/待机"
+            color = "#333"
+        self.lbl_status.config(text="%s · 已点 %d / %s" % (state, c, total), fg=color)
         self.root.after(200, self.tick_status)
 
 
