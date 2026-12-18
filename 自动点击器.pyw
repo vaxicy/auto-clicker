@@ -246,23 +246,25 @@ class AutoClicker:
         self.lbl_key = tk.Label(hf, text="按键：%s" % vk_name(self.hold_vk), fg="#080",
                                 font=("Microsoft YaHei", 9), anchor="w")
         self.lbl_key.grid(row=0, column=1, sticky="w", padx=(BTN_GAP // 2, 0))
-        tk.Label(self.hold_frame, text="按住不放，直到停止；鼠标移动不影响",
+        tk.Label(self.hold_frame, text="按住不放直到停止，鼠标移动不影响",
                  fg="#888", font=("Microsoft YaHei", 8)).grid(
-                     row=1, column=0, columnspan=2, pady=(6, 2))
+                     row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
         if cfg['mode'] == 'click':
             self.hold_frame.grid_remove()
         else:
             self.click_frame.grid_remove()
 
-        # 行 5：开关键分配（开始/停止合一，两种模式都显示）
+        # 行 5：开关键分配（与「分配按键」同款双列等宽，键名格式统一）
         hkf = tk.Frame(self.full_frame)
         hkf.grid(row=5, column=0, sticky="ew", pady=(8, 0))
+        hkf.columnconfigure(0, weight=1)
+        hkf.columnconfigure(1, weight=1)
         self.btn_assign_key = tk.Button(hkf, text="⌨ 分配开关键",
                                         command=lambda: self.start_capture("hotkey"))
-        self.btn_assign_key.pack(side="left")
-        self.lbl_hotkey = tk.Label(hkf, text=vk_name(self.hotkey), fg="#080",
-                                   font=("Microsoft YaHei", 9, "bold"))
-        self.lbl_hotkey.pack(side="left", padx=8)
+        self.btn_assign_key.grid(row=0, column=0, sticky="ew", padx=(0, BTN_GAP // 2))
+        self.lbl_hotkey = tk.Label(hkf, text="开关键：%s" % vk_name(self.hotkey), fg="#080",
+                                   font=("Microsoft YaHei", 9), anchor="w")
+        self.lbl_hotkey.grid(row=0, column=1, sticky="w", padx=(BTN_GAP // 2, 0))
 
         # 行 6：控制按钮（等宽双列）
         bf = tk.Frame(self.full_frame)
@@ -390,7 +392,7 @@ class AutoClicker:
             self.lbl_key.config(text="按键：%s" % name, fg="#080")
             self.btn_assign.config(text="⌨ 分配按键")
         else:
-            self.lbl_hotkey.config(text=name)
+            self.lbl_hotkey.config(text="开关键：%s" % name)
             self.btn_assign_key.config(text="⌨ 分配开关键")
         self.refresh_buttons()
         self.persist()
