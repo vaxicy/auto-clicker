@@ -9,8 +9,7 @@ A tiny borderless always-on-top Windows helper with two modes: auto-click a scre
 - **Mouse-click mode**: drag to draw a selection box, click its center at a set interval. `✕ Clear region` resets it.
 - Count `0` means unlimited; interval 500 ms by default, 50 ms minimum.
 - **Auto-stop**: click mode has `Stop on mouse move` (cursor 10 px away). Hold mode offers **both** `Stop on any key` and `Stop on mouse move` checkboxes — enable either, both, or neither; each state is remembered independently.
-- **Hold-key mode**: click `⌨ Assign key` → `Press any key…` → press a key to bind. Start and it stays held. Check `Stop on any key` to stop on any other key press (held key and hotkey excluded to avoid self-triggering), and/or `Stop on mouse move` to stop when the cursor moves; with neither checked, only the button/hotkey stops it. Keys are sent via SendInput with a real scan code, so games that read scan codes work.
-- **Repeat press (for bagging)**: extra checkbox in hold mode. When on, every `repeat interval` ms it sends `key up → 60 ms release → key down`, producing a clear press edge — for actions that only fire on the press moment (e.g. press E to bag potatoes). Off means pure hold (e.g. hold Space to chop).
+- **Hold-key mode**: click `⌨ Assign key` → `Press any key…` → press a key to bind. Start and it stays held. Check `Stop on any key` to stop on any other key press (held key and hotkey excluded to avoid self-triggering), and/or `Stop on mouse move` to stop when the cursor moves; with neither checked, only the button/hotkey stops it. Keys are sent with a real scan code and re-pressed every 250 ms, so games that read scan codes or need repeated press signals work.
 - **Single toggle hotkey**: Start and Stop are merged into one key (default `F8`) — press once to start, again to stop. Click `⌨ Assign hotkey` to rebind it (handy if F8 conflicts with WeChat). The hotkey and hold key are mutually exclusive; Esc is reserved.
 - **Safe release**: stopping, pausing, closing the window or exiting the program all release the key.
 - **Status dot**: green = running/holding, red = paused/stopped.
@@ -33,7 +32,6 @@ A tiny borderless always-on-top Windows helper with two modes: auto-click a scre
 2. Click `⌨ Assign key`, press your key (e.g. Space) — it shows `Key: Space`.
 3. Press the hotkey (default `F8`) or click `▶ Start`; the key is held down.
 4. Press the hotkey again or click `■ Stop` to release. Mouse movement does not stop it.
-5. For press-edge actions like pressing E to bag potatoes, check `Repeat press (for bagging)` and tune the interval (default 300 ms). Consider unchecking `Stop on any key` so an unrelated key press in-game does not stop it.
 
 Click `▼` on the title bar to collapse, drag the title bar to move, `✕` to quit.
 
