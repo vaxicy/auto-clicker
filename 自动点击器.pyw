@@ -213,9 +213,9 @@ class AutoClicker:
         bf.grid(row=6, column=0, sticky="ew", pady=(10, 4))
         bf.columnconfigure(0, weight=1)
         bf.columnconfigure(1, weight=1)
-        self.btn_toggle = tk.Button(bf, text="▶ 开始 (F8)", command=self.toggle)
+        self.btn_toggle = tk.Button(bf, text="▶ 开始", command=self.toggle)
         self.btn_toggle.grid(row=0, column=0, sticky="ew", padx=(0, BTN_GAP // 2))
-        self.btn_stop = tk.Button(bf, text="■ 停止 (F9)", command=self.stop)
+        self.btn_stop = tk.Button(bf, text="■ 停止", command=self.stop)
         self.btn_stop.grid(row=0, column=1, sticky="ew", padx=(BTN_GAP // 2, 0))
 
         # 行 7：状态；行 8：提示
@@ -367,14 +367,13 @@ class AutoClicker:
     # ---------- 按钮文字（热键名动态）----------
     def refresh_buttons(self):
         if self.running:
-            text = "⏸ 暂停 (%s)" % vk_name(self.hotkey_toggle)
+            text = "⏸ 暂停"
         elif self.stop_reason == "paused":
-            text = "▶ 继续 (%s)" % vk_name(self.hotkey_toggle)
+            text = "▶ 继续"
         else:
-            text = "▶ 开始 (%s)" % vk_name(self.hotkey_toggle)
+            text = "▶ 开始"
         self.btn_toggle.config(text=text)
-        self.btn_toggle_bar.config(text="⏸ 暂停" if self.running else
-                                   ("▶ 继续" if self.stop_reason == "paused" else "▶ 开始"))
+        self.btn_toggle_bar.config(text=text)
         self.lbl_hint.config(text="%s 开始/暂停 · %s 停止" % (
             vk_name(self.hotkey_toggle), vk_name(self.hotkey_stop)))
 
