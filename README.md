@@ -9,7 +9,8 @@ A tiny borderless always-on-top Windows helper with two modes: auto-click a scre
 - **Mouse-click mode**: drag to draw a selection box anywhere, then click its center at a set interval. `✕ Clear region` discards and reselects.
 - Set a click limit; `0` means unlimited. Interval: 500 ms by default, 50 ms minimum.
 - **Stop on mouse move**: on by default in click mode. Move the cursor more than 10 px from the click point and it stops and resets at once; the status bar says why. Uncheck to disable.
-- **Hold-key mode**: game-style key binding — click `⌨ Assign key`, the button turns into `Press any key…`, press the key you want and it binds instantly (F8/F9/Esc are reserved and skipped). Start, and that key is **held down continuously** until you stop. Mouse movement has no effect on it.
+- **Assignable hotkeys**: both the Start/Pause key and the Stop key can be rebound (default F8/F9). Click `⌨ Start key` / `⌨ Stop key`, press any key, and the buttons plus hint text update instantly — so if F8 conflicts with WeChat you can move it. Start key, Stop key and hold key are mutually exclusive; Esc is reserved.
+- **Hold-key mode**: game-style key binding — click `⌨ Assign key`, the button turns into `Press any key…`, press the key you want and it binds instantly. Start, and that key is **held down continuously** until you stop. Mouse movement has no effect on it.
 - **Safe release**: stopping, pausing, closing the window or exiting the program all release the key, so it never gets stuck in the game.
 - **Status dot**: green = running/holding, red = paused/stopped.
 - **Collapse to a slim bar**: click `▼` on the title bar to shrink to just Start / Stop; read the title dot for status. Click `▲` to expand.
@@ -38,11 +39,13 @@ If the panel blocks your view, click `▼` to collapse it; drag the title bar to
 
 ## Hotkeys
 
+Default keys below; both Start/Pause and Stop are rebindable in the panel (labels update after rebinding).
+
 | Key | Action |
 | --- | --- |
-| `F8` | Start / pause (pause releases the held key; resume presses it again) |
-| `F9` | Stop and reset (releases the held key) |
-| `Esc` | Cancel the current selection |
+| `F8` (rebindable) | Start / pause (pause releases the held key; resume presses it again) |
+| `F9` (rebindable) | Stop and reset (releases the held key) |
+| `Esc` | Cancel the current selection (fixed, cannot be rebound) |
 
 ## Files
 
