@@ -2,10 +2,9 @@
 """
 自动点击器 —— 桌面悬浮工具条（对话游戏用）
 - 无边框：自绘标题栏，可拖拽移动，带折叠 ▼/▲ 和关闭 ✕
-- 三种模式：
+- 两种模式：
   · 鼠标点击：框选区域，按间隔点中心，动鼠标可自动停
   · 按住按键：游戏式分配任意键（点按钮→按任意键），KEYDOWN 持续按住，停止释放
-  · 单次点按：分配任意键，按下→按住 N 毫秒→抬起，按次数/间隔重复（适合按下沿触发的动作）
 - 单一开关键：开始/停止合并成一个可分配键（默认 F8），按一下开、再按一下停
 - 动鼠标自动停止：只对鼠标点击模式生效
 - 配置持久化：按键/模式/次数/间隔存到用户目录 .auto-clicker/settings.json，重开自动恢复
@@ -32,7 +31,7 @@ VK_ESC = 0x1B
 MOUSE_MOVE_THRESHOLD = 10          # 鼠标离开点击中心多少像素算「用户动手了」
 CONTENT_PAD = 14                   # 统一左右内边距
 BTN_GAP = 10                       # 双按钮之间的列间距
-WIN_W = 320                        # 展开宽度固定，高度按内容自适应
+WIN_W = 300                        # 展开宽度固定，高度按内容自适应
 GEOM_BAR = "176x70"
 
 # 配置存用户目录，不进仓库、不污染项目
@@ -48,7 +47,6 @@ DEFAULTS = {
     'hold_mouse_watch': False,  # 按住模式：动鼠标停止（默认关）
     'limit': '0',
     'delay': '500',
-    'tap_hold_ms': '120',      # 单次点按：每次按住时长（最低 20ms）
 }
 
 
@@ -73,14 +71,13 @@ def load_config():
     if (any(v == VK_ESC for v in keys) or len(set(keys)) != 2
             or not all(isinstance(v, int) and 1 <= v <= 254 for v in keys)):
         cfg['hold_vk'], cfg['hotkey'] = DEFAULTS['hold_vk'], DEFAULTS['hotkey']
-    if cfg.get('mode') not in ('click', 'hold', 'tap'):
+    if cfg.get('mode') not in ('click', 'hold'):
         cfg['mode'] = DEFAULTS['mode']
     cfg['mouse_watch'] = bool(cfg.get('mouse_watch', True))
     cfg['hold_key_watch'] = bool(cfg.get('hold_key_watch', False))
     cfg['hold_mouse_watch'] = bool(cfg.get('hold_mouse_watch', False))
     cfg['limit'] = str(cfg.get('limit', '0'))
     cfg['delay'] = str(cfg.get('delay', '500'))
-    cfg['tap_hold_ms'] = str(cfg.get('tap_hold_ms', '120'))
     return cfg
 
 
@@ -206,8 +203,6 @@ class AutoClicker:
                        command=self.on_mode_change, font=("Microsoft YaHei", 9)).pack(side="left")
         tk.Radiobutton(mf, text="按住按键", variable=self.mode, value="hold",
                        command=self.on_mode_change, font=("Microsoft YaHei", 9)).pack(side="left")
-        tk.Radiobutton(mf, text="单次点按", variable=self.mode, value="tap",
-                       command=self.on_mode_change, font=("Microsoft YaHei", 9)).pack(side="left")
 
         # 行 1：鼠标点击模式控件
         self.click_frame = tk.Frame(self.full_frame)
@@ -267,44 +262,10 @@ class AutoClicker:
                                              command=self.persist,
                                              font=("Microsoft YaHei", 9), anchor="w")
         self.chk_hold_mouse.grid(row=2, column=0, columnspan=2, sticky="w", pady=(2, 0))
-        # 行 1：单次点按模式控件
-        self.tap_frame = tk.Frame(self.full_frame)
-        self.tap_frame.grid(row=1, column=0, sticky="ew")
-        tf = tk.Frame(self.tap_frame)
-        tf.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(6, 0))
-        tf.columnconfigure(0, weight=1); tf.columnconfigure(1, weight=1)
-        self.btn_assign_tap = tk.Button(tf, text="⌨ 分配按键",
-                                        command=lambda: self.start_capture("tap"))
-        self.btn_assign_tap.grid(row=0, column=0, sticky="ew", padx=(0, BTN_GAP // 2))
-        self.lbl_tap_key = tk.Label(tf, text="按键：%s" % vk_name(self.hold_vk), fg="#080",
-                                    font=("Microsoft YaHei", 9), anchor="w")
-        self.lbl_tap_key.grid(row=0, column=1, sticky="w", padx=(BTN_GAP // 2, 0))
-        tapforms = tk.Frame(self.tap_frame)
-        tapforms.grid(row=1, column=0, columnspan=2, sticky="w", pady=(6, 0))
-        tk.Label(tapforms, text="次数(0=无限)").grid(row=0, column=0, sticky="w", padx=(0, 6))
-        self.e_tap_limit = tk.Entry(tapforms, width=8)
-        self.e_tap_limit.insert(0, cfg['limit'])
-        self.e_tap_limit.bind("<KeyRelease>", lambda e: self.persist())
-        self.e_tap_limit.grid(row=0, column=1, sticky="w")
-        tk.Label(tapforms, text="间隔(ms)").grid(row=1, column=0, sticky="w", padx=(0, 6), pady=4)
-        self.e_tap_delay = tk.Entry(tapforms, width=8)
-        self.e_tap_delay.insert(0, cfg['delay'])
-        self.e_tap_delay.bind("<KeyRelease>", lambda e: self.persist())
-        self.e_tap_delay.grid(row=1, column=1, sticky="w", pady=4)
-        tk.Label(tapforms, text="按住时长(ms)").grid(row=2, column=0, sticky="w", padx=(0, 6))
-        self.e_hold_ms = tk.Entry(tapforms, width=8)
-        self.e_hold_ms.insert(0, cfg['tap_hold_ms'])
-        self.e_hold_ms.bind("<KeyRelease>", lambda e: self.persist())
-        self.e_hold_ms.grid(row=2, column=1, sticky="w")
-        tk.Label(self.tap_frame, text="每次按下→按住→抬起，最低 20ms",
-                 fg="#888", font=("Microsoft YaHei", 8)).grid(
-                     row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
-
-        # 三种模式互斥显示
-        for frame, key in ((self.click_frame, 'click'), (self.hold_frame, 'hold'),
-                           (self.tap_frame, 'tap')):
-            if cfg['mode'] != key:
-                frame.grid_remove()
+        if cfg['mode'] == 'click':
+            self.hold_frame.grid_remove()
+        else:
+            self.click_frame.grid_remove()
 
         # 行 5：开关键分配（与「分配按键」同款双列等宽，键名格式统一）
         hkf = tk.Frame(self.full_frame)
@@ -361,7 +322,6 @@ class AutoClicker:
             'hold_mouse_watch': self.hold_mouse_watch.get(),
             'limit': self.e_limit.get() or '0',
             'delay': self.e_delay.get() or '500',
-            'tap_hold_ms': self.e_hold_ms.get() or '120',
         }
 
     def persist(self):
@@ -385,12 +345,12 @@ class AutoClicker:
     def on_mode_change(self):
         self.stop()
         self.persist()
-        for frame, key in ((self.click_frame, 'click'), (self.hold_frame, 'hold'),
-                           (self.tap_frame, 'tap')):
-            if self.mode.get() == key:
-                frame.grid()
-            else:
-                frame.grid_remove()
+        if self.mode.get() == "hold":
+            self.click_frame.grid_remove()
+            self.hold_frame.grid()
+        else:
+            self.hold_frame.grid_remove()
+            self.click_frame.grid()
         self.root.after(0, self.fit_window)
 
     # ---------- 游戏式按键捕获（hold / hotkey 两目标互斥）----------
@@ -399,15 +359,14 @@ class AutoClicker:
             return
         self.capturing = True
         self.capture_target = target
-        btn = {"hold": self.btn_assign, "tap": self.btn_assign_tap,
-               "hotkey": self.btn_assign_key}[target]
+        btn = {"hold": self.btn_assign, "hotkey": self.btn_assign_key}[target]
         btn.config(text="请按任意键…")
         threading.Thread(target=self.capture_loop, daemon=True).start()
 
     def reserved_vks(self):
         """分配某键时要跳过的键：ESC 保留 + 另一个已占用的键。"""
         used = {VK_ESC, self.hold_vk, self.hotkey}
-        if self.capture_target in ("hold", "tap"):
+        if self.capture_target == "hold":
             used.discard(self.hold_vk)
         else:
             used.discard(self.hotkey)
@@ -433,7 +392,7 @@ class AutoClicker:
             if fresh:
                 vk = min(fresh)
                 target = self.capture_target
-                if target in ("hold", "tap"):
+                if target == "hold":
                     self.hold_vk = vk
                 else:
                     self.hotkey = vk
@@ -444,11 +403,9 @@ class AutoClicker:
 
     def on_captured(self, target, vk):
         name = vk_name(vk)
-        if target in ("hold", "tap"):
+        if target == "hold":
             self.lbl_key.config(text="按键：%s" % name, fg="#080")
             self.btn_assign.config(text="⌨ 分配按键")
-            self.lbl_tap_key.config(text="按键：%s" % name)
-            self.btn_assign_tap.config(text="⌨ 分配按键")
         else:
             self.lbl_hotkey.config(text="开关键：%s" % name)
             self.btn_assign_key.config(text="⌨ 分配开关键")
@@ -571,7 +528,7 @@ class AutoClicker:
             if self.mode.get() == "click" and not self.region:
                 messagebox.showwarning("未设置区域", "请先展开面板点「① 框选区域」画一个框。")
                 return
-            if self.mode.get() in ("hold", "tap") and self.capturing:
+            if self.mode.get() == "hold" and self.capturing:
                 return
             self.stop_reason = ""
             self.running = True
@@ -586,8 +543,6 @@ class AutoClicker:
                     messagebox.showerror("按键失败", "无法按下该键：%s" % exc)
                     return
                 threading.Thread(target=self.hold_loop, daemon=True).start()
-            elif self.mode.get() == "tap":
-                threading.Thread(target=self.tap_loop, daemon=True).start()
             else:
                 threading.Thread(target=self.click_loop, daemon=True).start()
 
@@ -601,48 +556,6 @@ class AutoClicker:
         else:
             self.stop_reason = ""
         self.refresh_buttons()
-
-    def tap_loop(self):
-        """单次点按：按下 -> 按住 N ms -> 抬起，按次数/间隔重复。"""
-        while self.running:
-            try:
-                limit = int(self.e_tap_limit.get() or 0)
-                delay = max(50, int(self.e_tap_delay.get() or 500))
-            except ValueError:
-                limit, delay = 0, 500
-            try:
-                hold_ms = max(20, int(self.e_hold_ms.get() or 120))
-            except ValueError:
-                hold_ms = 20
-
-            with self.lock:
-                if limit > 0 and self.count >= limit:
-                    self.running = False
-                    self.root.after(0, self.refresh_buttons)
-                    break
-                self.count += 1
-
-            try:
-                key_down(self.hold_vk)
-                self.holding = True
-                time.sleep(hold_ms / 1000.0)
-                key_up(self.hold_vk)
-                self.holding = False
-            except Exception:
-                self.holding = False
-
-            # 间隔等待，期间可响应停止；点按键本身不算「按任意键停止」
-            waited = 0.0
-            step = 0.02
-            while waited < delay / 1000.0 and self.running:
-                time.sleep(step)
-                waited += step
-                if self.hold_key_watch.get():
-                    skip = {self.hold_vk, self.hotkey, VK_ESC}
-                    if any(vk not in skip and key_pressed(vk)
-                           for vk in range(1, 255)):
-                        self.root.after(0, lambda: self.stop("key"))
-                        return
 
     def hold_loop(self):
         # 每 20ms 检测「按任意键」和「动鼠标」两种停止方式 + 每 250ms 重发 KEYDOWN。
@@ -715,8 +628,6 @@ class AutoClicker:
         if self.running:
             if self.mode.get() == "hold":
                 state = "按住中：%s" % vk_name(self.hold_vk)
-            elif self.mode.get() == "tap":
-                state = "点按中：%s" % vk_name(self.hold_vk)
             else:
                 state = "运行中"
             color = "#080"
