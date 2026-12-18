@@ -2,7 +2,7 @@
 
 [中文](README.zh-CN.md) | [English](README.md)
 
-A tiny borderless always-on-top Windows helper with two modes: auto-click a screen region, or **hold down an assigned key** (e.g. hold Space to keep chopping potatoes in a game). Drag its title bar to move it. No third-party packages needed.
+A tiny borderless always-on-top Windows helper with three modes: auto-click a screen region, **hold down an assigned key** (e.g. hold Space to keep chopping potatoes), or **single tap** (press-and-release, for press-edge actions like E to pack). Drag its title bar to move it. No third-party packages needed.
 
 ## Features
 
@@ -10,6 +10,7 @@ A tiny borderless always-on-top Windows helper with two modes: auto-click a scre
 - Count `0` means unlimited; interval 500 ms by default, 50 ms minimum.
 - **Auto-stop**: click mode has `Stop on mouse move` (cursor 10 px away). Hold mode offers **both** `Stop on any key` and `Stop on mouse move` checkboxes — enable either, both, or neither; each state is remembered independently.
 - **Hold-key mode**: click `⌨ Assign key` → `Press any key…` → press a key to bind. Start and it stays held. Check `Stop on any key` to stop on any other key press (held key and hotkey excluded to avoid self-triggering), and/or `Stop on mouse move` to stop when the cursor moves; with neither checked, only the button/hotkey stops it. Keys are sent with a real scan code and re-pressed every 250 ms, so games that read scan codes or need repeated press signals work.
+- **Single-tap mode**: same assigned key (shared with hold mode); each round sends `down → hold N ms → up`, repeated by count/interval. **Hold duration** is configurable (20 ms minimum, 120 ms default); interval is the wait between taps. For actions that fire only on the press edge (e.g. E to pack) that hold mode cannot handle. Count `0` means unlimited.
 - **Single toggle hotkey**: Start and Stop are merged into one key (default `F8`) — press once to start, again to stop. Click `⌨ Assign hotkey` to rebind it (handy if F8 conflicts with WeChat). The hotkey and hold key are mutually exclusive; Esc is reserved.
 - **Safe release**: stopping, pausing, closing the window or exiting the program all release the key.
 - **Status dot**: green = running/holding, red = paused/stopped.
@@ -32,6 +33,12 @@ A tiny borderless always-on-top Windows helper with two modes: auto-click a scre
 2. Click `⌨ Assign key`, press your key (e.g. Space) — it shows `Key: Space`.
 3. Press the hotkey (default `F8`) or click `▶ Start`; the key is held down.
 4. Press the hotkey again or click `■ Stop` to release. Mouse movement does not stop it.
+
+### Single-tap mode (e.g. E to pack in a game)
+
+1. Select `Single tap`, click `⌨ Assign key` to bind a key (e.g. E).
+2. Set count (`0` unlimited), interval (between taps), and **hold duration** (how long each press stays down; 20 ms minimum, 120 ms default).
+3. Press the hotkey or click `▶ Start`; each round goes down → hold → up. Press the hotkey again or click `■ Stop` to end.
 
 Click `▼` on the title bar to collapse, drag the title bar to move, `✕` to quit.
 
