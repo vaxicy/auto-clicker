@@ -15,6 +15,7 @@ A tiny borderless always-on-top Windows helper with two modes: auto-click a scre
 - **Status dot**: green = running/holding, red = paused/stopped.
 - **Collapse to a slim bar**: click `▼` on the title bar to shrink to just Start / Stop; read the title dot for status. Click `▲` to expand.
 - **Responsive layout**: switching modes keeps control order fixed, and the window height auto-fits its content with no empty space.
+- **Settings persist**: assigned hotkeys, mode, count, interval and the stop-on-mouse-move checkbox are restored on next launch. Stored in `.auto-clicker/settings.json` under your user folder, never in the repo.
 - Buttons and global hotkeys control start, pause and stop.
 
 ## Quick start

@@ -7,11 +7,14 @@
   · 按住按键：游戏式分配任意键（点按钮→按任意键），KEYDOWN 持续按住，停止释放
 - 热键可分配：开始/暂停键、停止键都能自己分配（默认 F8/F9），避免和系统热键冲突
 - 动鼠标自动停止：只对鼠标点击模式生效
+- 配置持久化：按键/模式/次数/间隔存到用户目录 .auto-clicker/settings.json，重开自动恢复
 - 按键释放：停止/暂停/关窗/异常退出都发 KEYUP，防止键卡在游戏里
 - 点击用 Windows API 直接发，不依赖任何第三方库
 """
 import atexit
 import ctypes
+import json
+import os
 import threading
 import time
 import tkinter as tk
@@ -31,6 +34,55 @@ CONTENT_PAD = 14                   # 统一左右内边距
 BTN_GAP = 10                       # 双按钮之间的列间距
 WIN_W = 300                        # 展开宽度固定，高度按内容自适应
 GEOM_BAR = "176x70"
+
+# 配置存用户目录，不进仓库、不污染项目
+CONFIG_DIR = os.path.join(os.environ.get('USERPROFILE') or os.path.expanduser('~'),
+                          '.auto-clicker')
+CONFIG_FILE = os.path.join(CONFIG_DIR, 'settings.json')
+DEFAULTS = {
+    'mode': 'click',
+    'hold_vk': 0x20,        # 空格
+    'hotkey_toggle': VK_F8,
+    'hotkey_stop': VK_F9,
+    'mouse_watch': True,
+    'limit': '0',
+    'delay': '500',
+}
+
+
+def load_config():
+    """读配置；任何异常都回退默认值，绝不因为这个阻塞启动。"""
+    cfg = dict(DEFAULTS)
+    try:
+        with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
+            saved = json.load(f)
+        if isinstance(saved, dict):
+            for k in DEFAULTS:
+                if k in saved:
+                    cfg[k] = saved[k]
+    except (OSError, ValueError):
+        pass
+    # 三键互斥 + ESC 保留：冲突时回退默认，避免恢复出打架的配置
+    keys = [cfg.get('hold_vk'), cfg.get('hotkey_toggle'), cfg.get('hotkey_stop')]
+    if (any(v == VK_ESC for v in keys) or len(set(keys)) != 3
+            or not all(isinstance(v, int) and 1 <= v <= 254 for v in keys)):
+        cfg['hold_vk'], cfg['hotkey_toggle'], cfg['hotkey_stop'] = (
+            DEFAULTS['hold_vk'], DEFAULTS['hotkey_toggle'], DEFAULTS['hotkey_stop'])
+    if cfg.get('mode') not in ('click', 'hold'):
+        cfg['mode'] = DEFAULTS['mode']
+    cfg['mouse_watch'] = bool(cfg.get('mouse_watch', True))
+    cfg['limit'] = str(cfg.get('limit', '0'))
+    cfg['delay'] = str(cfg.get('delay', '500'))
+    return cfg
+
+
+def save_config(cfg):
+    try:
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        with open(CONFIG_FILE, 'w', encoding='utf-8', newline='\n') as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+    except OSError:
+        pass
 
 # 常用键 VK -> 友好名（捕获时显示用，未列出的显示 VK 0xXX）
 VK_NAMES = {
@@ -95,17 +147,18 @@ class AutoClicker:
         self.lock = threading.Lock()
         self.stop_hotkey = False
         self.stop_reason = ""       # "mouse" 表示因鼠标移动自动停止
-        self.mouse_watch = tk.BooleanVar(value=True)
         self.folded = False
         self._drag_x = self._drag_y = 0
 
-        self.mode = tk.StringVar(value="click")   # click / hold
-        self.hold_vk = 0x20                        # 按住键，默认空格
-        self.hotkey_toggle = VK_F8                 # 开始/暂停键，默认 F8
-        self.hotkey_stop = VK_F9                   # 停止键，默认 F9
+        cfg = load_config()
+        self.mouse_watch = tk.BooleanVar(value=cfg['mouse_watch'])
+        self.mode = tk.StringVar(value=cfg['mode'])   # click / hold
+        self.hold_vk = cfg['hold_vk']                  # 按住键
+        self.hotkey_toggle = cfg['hotkey_toggle']      # 开始/暂停键
+        self.hotkey_stop = cfg['hotkey_stop']          # 停止键
         self.holding = False
         self.capturing = False
-        self.capture_target = None                 # hold / toggle / stop
+        self.capture_target = None                     # hold / toggle / stop
         atexit.register(self.release_key)
 
         # ---- 自绘标题栏（左右边距一致）----
@@ -160,19 +213,21 @@ class AutoClicker:
                                    font=("Microsoft YaHei", 9))
         self.lbl_region.grid(row=1, column=0, columnspan=2, pady=(2, 4))
         self.chk_mouse = tk.Checkbutton(self.click_frame, text="动鼠标自动停止",
-                                        variable=self.mouse_watch,
+                                        variable=self.mouse_watch, command=self.persist,
                                         font=("Microsoft YaHei", 9), anchor="w")
         self.chk_mouse.grid(row=2, column=0, columnspan=2, sticky="ew")
         # 次数/间隔：label 贴左、entry 贴右，共用统一右缘
         tk.Label(self.click_frame, text="次数(0=无限)").grid(
             row=3, column=0, sticky="e", padx=(0, 6))
         self.e_limit = tk.Entry(self.click_frame, width=10)
-        self.e_limit.insert(0, "0")
+        self.e_limit.insert(0, cfg['limit'])
+        self.e_limit.bind("<KeyRelease>", lambda e: self.persist())
         self.e_limit.grid(row=3, column=1, sticky="ew")
         tk.Label(self.click_frame, text="间隔(ms)").grid(
             row=4, column=0, sticky="e", padx=(0, 6), pady=4)
         self.e_delay = tk.Entry(self.click_frame, width=10)
-        self.e_delay.insert(0, "500")
+        self.e_delay.insert(0, cfg['delay'])
+        self.e_delay.bind("<KeyRelease>", lambda e: self.persist())
         self.e_delay.grid(row=4, column=1, sticky="ew", pady=4)
 
         # 行 1：按住按键模式控件（与 click_frame 同格，互斥显示）
@@ -185,12 +240,16 @@ class AutoClicker:
         hf.columnconfigure(1, weight=1)
         self.btn_assign = tk.Button(hf, text="⌨ 分配按键", command=lambda: self.start_capture("hold"))
         self.btn_assign.grid(row=0, column=0, sticky="ew", padx=(0, BTN_GAP // 2))
-        self.lbl_key = tk.Label(hf, text="按键：空格", fg="#080", font=("Microsoft YaHei", 9), anchor="w")
+        self.lbl_key = tk.Label(hf, text="按键：%s" % vk_name(self.hold_vk), fg="#080",
+                                font=("Microsoft YaHei", 9), anchor="w")
         self.lbl_key.grid(row=0, column=1, sticky="w", padx=(BTN_GAP // 2, 0))
         tk.Label(self.hold_frame, text="按住不放，直到停止；鼠标移动不影响",
                  fg="#888", font=("Microsoft YaHei", 8)).grid(
                      row=1, column=0, columnspan=2, pady=(6, 2))
-        self.hold_frame.grid_remove()   # 默认鼠标点击模式
+        if cfg['mode'] == 'click':
+            self.hold_frame.grid_remove()
+        else:
+            self.click_frame.grid_remove()
 
         # 行 1.5：热键分配（两种模式都显示，统一双列）
         hkf = tk.Frame(self.full_frame)
@@ -200,12 +259,14 @@ class AutoClicker:
         self.btn_assign_toggle = tk.Button(hkf, text="⌨ 开始键",
                                            command=lambda: self.start_capture("toggle"))
         self.btn_assign_toggle.grid(row=0, column=0, sticky="ew", padx=(0, BTN_GAP // 2))
-        self.lbl_toggle_key = tk.Label(hkf, text="F8", fg="#080", font=("Microsoft YaHei", 9), anchor="w")
+        self.lbl_toggle_key = tk.Label(hkf, text=vk_name(self.hotkey_toggle), fg="#080",
+                                       font=("Microsoft YaHei", 9), anchor="w")
         self.lbl_toggle_key.grid(row=1, column=0, sticky="w", padx=(BTN_GAP // 2, 0))
         self.btn_assign_stop = tk.Button(hkf, text="⌨ 停止键",
                                          command=lambda: self.start_capture("stop"))
         self.btn_assign_stop.grid(row=0, column=1, sticky="ew", padx=(BTN_GAP // 2, 0))
-        self.lbl_stop_key = tk.Label(hkf, text="F9", fg="#080", font=("Microsoft YaHei", 9), anchor="w")
+        self.lbl_stop_key = tk.Label(hkf, text=vk_name(self.hotkey_stop), fg="#080",
+                                     font=("Microsoft YaHei", 9), anchor="w")
         self.lbl_stop_key.grid(row=1, column=1, sticky="w", padx=(BTN_GAP // 2, 0))
 
         # 行 6：控制按钮（等宽双列）
@@ -222,8 +283,7 @@ class AutoClicker:
         self.lbl_status = tk.Label(self.full_frame, text="待机 · 已点 0", fg="#333",
                                    font=("Microsoft YaHei", 10))
         self.lbl_status.grid(row=7, column=0, sticky="ew", pady=(4, 2))
-        self.lbl_hint = tk.Label(self.full_frame, text="F8 开始/暂停 · F9 停止", fg="#aaa",
-                                 font=("Microsoft YaHei", 8))
+        self.lbl_hint = tk.Label(self.full_frame, fg="#aaa", font=("Microsoft YaHei", 8))
         self.lbl_hint.grid(row=8, column=0, sticky="ew", pady=(0, 6))
 
         # ---- 精简条 ----
@@ -237,11 +297,28 @@ class AutoClicker:
         self.bar_frame.pack_forget()
 
         threading.Thread(target=self.hotkey_loop, daemon=True).start()
+        self.refresh_buttons()          # 用恢复的热键名初始化提示文字
         self.tick_status()
         self.root.after(0, self.fit_window)
 
+    # ---------- 配置持久化 ----------
+    def current_config(self):
+        return {
+            'mode': self.mode.get(),
+            'hold_vk': self.hold_vk,
+            'hotkey_toggle': self.hotkey_toggle,
+            'hotkey_stop': self.hotkey_stop,
+            'mouse_watch': self.mouse_watch.get(),
+            'limit': self.e_limit.get() or '0',
+            'delay': self.e_delay.get() or '500',
+        }
+
+    def persist(self):
+        save_config(self.current_config())
+
     # ---------- 窗口关闭 ----------
     def on_close(self):
+        self.persist()                  # 关窗前把最终状态落盘
         self.stop()
         self.root.destroy()
 
@@ -256,6 +333,7 @@ class AutoClicker:
     # ---------- 模式切换 ----------
     def on_mode_change(self):
         self.stop()
+        self.persist()
         if self.mode.get() == "hold":
             self.click_frame.grid_remove()
             self.hold_frame.grid()
@@ -329,6 +407,7 @@ class AutoClicker:
             self.lbl_stop_key.config(text=name)
             self.btn_assign_stop.config(text="⌨ 停止键")
         self.refresh_buttons()
+        self.persist()
         self.root.after(0, self.fit_window)
 
     # ---------- 按键释放 ----------
