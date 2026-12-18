@@ -8,8 +8,8 @@ A tiny borderless always-on-top Windows helper with two modes: auto-click a scre
 
 - **Mouse-click mode**: drag to draw a selection box, click its center at a set interval. `✕ Clear region` resets it.
 - Count `0` means unlimited; interval 500 ms by default, 50 ms minimum.
-- **Stop on mouse move**: separate checkbox for each mode — on by default in click mode, off in hold mode. When checked, moving the cursor 10 px away stops and resets; the checkbox state is remembered.
-- **Hold-key mode**: click `⌨ Assign key` → `Press any key…` → press a key to bind. Start and it stays held. Mouse movement is ignored unless you check its own `Stop on mouse move` box. Keys are sent with a real scan code and re-pressed every 250 ms, so games that read scan codes or need repeated press signals work.
+- **Auto-stop**: a separate checkbox for each mode — click mode uses `Stop on mouse move` (cursor 10 px away), hold mode uses `Stop on any key` (press any key while holding). On by default in click mode, off in hold mode; each checkbox state is remembered.
+- **Hold-key mode**: click `⌨ Assign key` → `Press any key…` → press a key to bind. Start and it stays held. Check `Stop on any key` and any other key press stops it (the held key and the hotkey itself are excluded to avoid self-triggering). Keys are sent with a real scan code and re-pressed every 250 ms, so games that read scan codes or need repeated press signals work.
 - **Single toggle hotkey**: Start and Stop are merged into one key (default `F8`) — press once to start, again to stop. Click `⌨ Assign hotkey` to rebind it (handy if F8 conflicts with WeChat). The hotkey and hold key are mutually exclusive; Esc is reserved.
 - **Safe release**: stopping, pausing, closing the window or exiting the program all release the key.
 - **Status dot**: green = running/holding, red = paused/stopped.

@@ -43,7 +43,7 @@ DEFAULTS = {
     'hold_vk': 0x20,        # 空格
     'hotkey': VK_F8,        # 开关键（开始/停止合一）
     'mouse_watch': True,        # 点击模式：动鼠标停止
-    'hold_mouse_watch': False,  # 按住模式：动鼠标停止（默认关，不影响游戏）
+    'hold_key_watch': False,    # 按住模式：按任意键停止（默认关，不影响游戏）
     'limit': '0',
     'delay': '500',
 }
@@ -73,7 +73,10 @@ def load_config():
     if cfg.get('mode') not in ('click', 'hold'):
         cfg['mode'] = DEFAULTS['mode']
     cfg['mouse_watch'] = bool(cfg.get('mouse_watch', True))
-    cfg['hold_mouse_watch'] = bool(cfg.get('hold_mouse_watch', False))
+    # 迁移旧字段：hold_mouse_watch -> hold_key_watch
+    if 'hold_key_watch' not in saved and 'hold_mouse_watch' in saved:
+        cfg['hold_key_watch'] = bool(saved['hold_mouse_watch'])
+    cfg['hold_key_watch'] = bool(cfg.get('hold_key_watch', False))
     cfg['limit'] = str(cfg.get('limit', '0'))
     cfg['delay'] = str(cfg.get('delay', '500'))
     return cfg
@@ -158,12 +161,11 @@ class AutoClicker:
 
         cfg = load_config()
         self.mouse_watch = tk.BooleanVar(value=cfg['mouse_watch'])
-        self.hold_mouse_watch = tk.BooleanVar(value=cfg['hold_mouse_watch'])
+        self.hold_key_watch = tk.BooleanVar(value=cfg['hold_key_watch'])
         self.mode = tk.StringVar(value=cfg['mode'])   # click / hold
         self.hold_vk = cfg['hold_vk']                  # 按住键
         self.hotkey = cfg['hotkey']                    # 开关键（开始/停止）
         self.holding = False
-        self.hold_base = None                          # 按住模式起始鼠标位置
         self.capturing = False
         self.capture_target = None                     # hold / hotkey
         atexit.register(self.release_key)
@@ -250,11 +252,11 @@ class AutoClicker:
         self.lbl_key = tk.Label(hf, text="按键：%s" % vk_name(self.hold_vk), fg="#080",
                                 font=("Microsoft YaHei", 9), anchor="w")
         self.lbl_key.grid(row=0, column=1, sticky="w", padx=(BTN_GAP // 2, 0))
-        self.chk_hold_mouse = tk.Checkbutton(self.hold_frame, text="动鼠标自动停止",
-                                             variable=self.hold_mouse_watch,
-                                             command=self.persist,
-                                             font=("Microsoft YaHei", 9), anchor="w")
-        self.chk_hold_mouse.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        self.chk_hold_key = tk.Checkbutton(self.hold_frame, text="按任意键自动停止",
+                                           variable=self.hold_key_watch,
+                                           command=self.persist,
+                                           font=("Microsoft YaHei", 9), anchor="w")
+        self.chk_hold_key.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
         if cfg['mode'] == 'click':
             self.hold_frame.grid_remove()
         else:
@@ -311,7 +313,7 @@ class AutoClicker:
             'hold_vk': self.hold_vk,
             'hotkey': self.hotkey,
             'mouse_watch': self.mouse_watch.get(),
-            'hold_mouse_watch': self.hold_mouse_watch.get(),
+            'hold_key_watch': self.hold_key_watch.get(),
             'limit': self.e_limit.get() or '0',
             'delay': self.e_delay.get() or '500',
         }
@@ -527,7 +529,6 @@ class AutoClicker:
             self.refresh_buttons()
             if self.mode.get() == "hold":
                 try:
-                    self.hold_base = get_cursor_pos()   # 记录起始鼠标位置作判定基准
                     key_down(self.hold_vk)
                     self.holding = True
                 except Exception as exc:
@@ -543,22 +544,30 @@ class AutoClicker:
         self.release_key()
         with self.lock:
             self.count = 0
-        if reason == "mouse":
-            self.stop_reason = "mouse"
+        if reason in ("mouse", "key"):
+            self.stop_reason = reason
         else:
             self.stop_reason = ""
         self.refresh_buttons()
 
     def hold_loop(self):
-        # 每 20ms 检测鼠标 + 每 250ms 重发 KEYDOWN（部分游戏需要重复按下信号）
+        # 每 20ms 检测「用户新按下的任意键」+ 每 250ms 重发 KEYDOWN。
+        # 必须排除按住键本身和开关键：程序自己在发它们的 KEYDOWN，
+        # 算进去会刚启动就自触发停止。
         last_repress = time.monotonic()
+        seen = set()
         while self.running:
-            if self.hold_mouse_watch.get() and hasattr(self, 'hold_base'):
-                mx, my = get_cursor_pos()
-                bx, by = self.hold_base
-                if abs(mx - bx) > MOUSE_MOVE_THRESHOLD or abs(my - by) > MOUSE_MOVE_THRESHOLD:
-                    self.root.after(0, lambda: self.stop("mouse"))
+            if self.hold_key_watch.get():
+                skip = {self.hold_vk, self.hotkey, VK_ESC}
+                pressed = {vk for vk in range(1, 255)
+                           if vk not in skip and key_pressed(vk)}
+                fresh = pressed - seen
+                seen = pressed
+                if fresh:
+                    self.root.after(0, lambda: self.stop("key"))
                     return
+            else:
+                seen.clear()
             now = time.monotonic()
             if now - last_repress >= 0.25:
                 last_repress = now
@@ -611,6 +620,8 @@ class AutoClicker:
             color = "#080"
         elif self.stop_reason == "mouse":
             state, color = "已停止（检测到鼠标移动）", "#c30"
+        elif self.stop_reason == "key":
+            state, color = "已停止（检测到按键）", "#c30"
         else:
             state, color = "暂停/待机", "#333"
         self.lbl_status.config(text="%s · 已点 %d" % (state, c), fg=color)
