@@ -29,7 +29,7 @@ RESERVED_VKS = {VK_F8, VK_F9, VK_ESC}      # 热键/框选占用，分配按键�
 
 MOUSE_MOVE_THRESHOLD = 10          # 鼠标离开点击中心多少像素算「用户动手了」
 
-GEOM_FULL = "280x355"
+WIN_W = 280                       # 展开宽度固定，高度按内容自适应
 GEOM_BAR = "176x70"
 
 # 常用键 VK -> 友好名（捕获时显示用，未列出的显示 VK 0xXX）
@@ -84,7 +84,7 @@ class AutoClicker:
     def __init__(self, root):
         self.root = root
         root.title("自动点击器")
-        root.geometry(GEOM_FULL)
+        root.geometry("%dx400" % WIN_W)
         root.overrideredirect(True)            # 无系统标题栏
         root.attributes("-topmost", True)
         root.resizable(False, False)
@@ -126,21 +126,21 @@ class AutoClicker:
             w.bind("<ButtonPress-1>", self.drag_start)
             w.bind("<B1-Motion>", self.drag_move)
 
-        # ---- 完整面板 ----
+        # ---- 完整面板（grid 固定行序，切换模式只换第 1 行，顺序永不错乱）----
+        # 行 0 标题栏(root pack) / 行 0 模式 / 行 1 模式内容 / 行 2 按钮 / 行 3 状态 / 行 4 提示
         self.full_frame = tk.Frame(root)
-        self.full_frame.pack()
+        self.full_frame.pack(fill="x")
 
-        # 模式切换
         mf = tk.Frame(self.full_frame)
-        mf.pack(pady=(8, 0))
+        mf.grid(row=0, column=0, pady=(8, 2))
         tk.Radiobutton(mf, text="鼠标点击", variable=self.mode, value="click",
                        command=self.on_mode_change, font=("Microsoft YaHei", 9)).pack(side="left")
         tk.Radiobutton(mf, text="按住按键", variable=self.mode, value="hold",
                        command=self.on_mode_change, font=("Microsoft YaHei", 9)).pack(side="left")
 
-        # 鼠标点击模式控件
+        # 行 1：鼠标点击模式控件
         self.click_frame = tk.Frame(self.full_frame)
-        self.click_frame.pack()
+        self.click_frame.grid(row=1, column=0, sticky="ew")
         rf = tk.Frame(self.click_frame)
         rf.pack()
         self.btn_pick = tk.Button(rf, text="① 框选区域", command=self.pick_region, width=11)
@@ -165,30 +165,33 @@ class AutoClicker:
         self.e_delay.insert(0, "500")
         self.e_delay.grid(row=1, column=1, pady=4)
 
-        # 按住按键模式控件
+        # 行 1：按住按键模式控件（与 click_frame 同格，互斥显示）
         self.hold_frame = tk.Frame(self.full_frame)
         hf = tk.Frame(self.hold_frame)
-        hf.pack(pady=(4, 0))
+        hf.pack(pady=(6, 0))
         self.btn_assign = tk.Button(hf, text="⌨ 分配按键", command=self.start_capture, width=11)
-        self.btn_assign.grid(row=0, column=0, padx=(0, 3))
+        self.btn_assign.grid(row=0, column=0, padx=(0, 6))
         self.lbl_key = tk.Label(hf, text="按键：空格", fg="#080", font=("Microsoft YaHei", 9))
         self.lbl_key.grid(row=0, column=1, sticky="w")
         tk.Label(self.hold_frame, text="按住不放，直到停止；鼠标移动不影响",
-                 fg="#888", font=("Microsoft YaHei", 8)).pack(pady=(4, 2))
-        self.hold_frame.pack_forget()   # 默认鼠标点击模式
+                 fg="#888", font=("Microsoft YaHei", 8)).pack(pady=(6, 2))
+        self.hold_frame.grid(row=1, column=0, sticky="ew")
+        self.hold_frame.grid_remove()   # 默认鼠标点击模式
 
+        # 行 2：控制按钮
         bf = tk.Frame(self.full_frame)
-        bf.pack(pady=(8, 4))
+        bf.grid(row=2, column=0, pady=(10, 4))
         self.btn_toggle = tk.Button(bf, text="▶ 开始 (F8)", command=self.toggle, width=12)
         self.btn_toggle.grid(row=0, column=0, padx=3)
         self.btn_stop = tk.Button(bf, text="■ 停止 (F9)", command=self.stop, width=12)
         self.btn_stop.grid(row=0, column=1, padx=3)
 
+        # 行 3：状态；行 4：提示
         self.lbl_status = tk.Label(self.full_frame, text="待机 · 已点 0", fg="#333",
                                    font=("Microsoft YaHei", 10))
-        self.lbl_status.pack(pady=(4, 2))
+        self.lbl_status.grid(row=3, column=0, pady=(4, 2))
         tk.Label(self.full_frame, text="F8 开始/暂停 · F9 停止", fg="#aaa",
-                 font=("Microsoft YaHei", 8)).pack()
+                 font=("Microsoft YaHei", 8)).grid(row=4, column=0, pady=(0, 6))
 
         # ---- 精简条（折叠后显示：只有开始/停止，状态看标题栏圆点）----
         self.bar_frame = tk.Frame(root)
@@ -202,21 +205,32 @@ class AutoClicker:
 
         threading.Thread(target=self.hotkey_loop, daemon=True).start()
         self.tick_status()
+        self.root.after(0, self.fit_window)
 
     # ---------- 窗口关闭 ----------
     def on_close(self):
         self.stop()
         self.root.destroy()
 
+    # ---------- 响应式高度 ----------
+    def fit_window(self):
+        """按当前可见内容重算窗口高度，去掉底部空白。"""
+        if self.folded:
+            return
+        self.root.update_idletasks()
+        h = self.full_frame.winfo_reqheight() + self.title_bar.winfo_reqheight()
+        self.root.geometry("%dx%d" % (WIN_W, h))
+
     # ---------- 模式切换 ----------
     def on_mode_change(self):
         self.stop()
         if self.mode.get() == "hold":
-            self.click_frame.pack_forget()
-            self.hold_frame.pack()
+            self.click_frame.grid_remove()
+            self.hold_frame.grid()
         else:
-            self.hold_frame.pack_forget()
-            self.click_frame.pack()
+            self.hold_frame.grid_remove()
+            self.click_frame.grid()
+        self.root.after(0, self.fit_window)
 
     # ---------- 游戏式按键捕获 ----------
     def start_capture(self):
@@ -281,10 +295,10 @@ class AutoClicker:
             self.root.geometry(GEOM_BAR)
         else:
             self.bar_frame.pack_forget()
-            self.full_frame.pack()
+            self.full_frame.pack(fill="x")
             self.btn_fold.config(text="▼")
             self.lbl_title.config(text="自动点击器")
-            self.root.geometry(GEOM_FULL)
+            self.root.after(0, self.fit_window)
 
     def sync_toggle_text(self, text):
         self.btn_toggle.config(text=text)

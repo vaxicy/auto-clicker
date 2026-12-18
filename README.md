@@ -13,6 +13,7 @@ A tiny borderless always-on-top Windows helper with two modes: auto-click a scre
 - **Safe release**: stopping, pausing, closing the window or exiting the program all release the key, so it never gets stuck in the game.
 - **Status dot**: green = running/holding, red = paused/stopped.
 - **Collapse to a slim bar**: click `▼` on the title bar to shrink to just Start / Stop; read the title dot for status. Click `▲` to expand.
+- **Responsive layout**: switching modes keeps control order fixed, and the window height auto-fits its content with no empty space.
 - Buttons and global hotkeys control start, pause and stop.
 
 ## Quick start
