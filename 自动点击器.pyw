@@ -42,7 +42,8 @@ DEFAULTS = {
     'mode': 'click',
     'hold_vk': 0x20,        # 空格
     'hotkey': VK_F8,        # 开关键（开始/停止合一）
-    'mouse_watch': True,
+    'mouse_watch': True,        # 点击模式：动鼠标停止
+    'hold_mouse_watch': False,  # 按住模式：动鼠标停止（默认关，不影响游戏）
     'limit': '0',
     'delay': '500',
 }
@@ -72,6 +73,7 @@ def load_config():
     if cfg.get('mode') not in ('click', 'hold'):
         cfg['mode'] = DEFAULTS['mode']
     cfg['mouse_watch'] = bool(cfg.get('mouse_watch', True))
+    cfg['hold_mouse_watch'] = bool(cfg.get('hold_mouse_watch', False))
     cfg['limit'] = str(cfg.get('limit', '0'))
     cfg['delay'] = str(cfg.get('delay', '500'))
     return cfg
@@ -156,10 +158,12 @@ class AutoClicker:
 
         cfg = load_config()
         self.mouse_watch = tk.BooleanVar(value=cfg['mouse_watch'])
+        self.hold_mouse_watch = tk.BooleanVar(value=cfg['hold_mouse_watch'])
         self.mode = tk.StringVar(value=cfg['mode'])   # click / hold
         self.hold_vk = cfg['hold_vk']                  # 按住键
         self.hotkey = cfg['hotkey']                    # 开关键（开始/停止）
         self.holding = False
+        self.hold_base = None                          # 按住模式起始鼠标位置
         self.capturing = False
         self.capture_target = None                     # hold / hotkey
         atexit.register(self.release_key)
@@ -218,20 +222,20 @@ class AutoClicker:
         self.chk_mouse = tk.Checkbutton(self.click_frame, text="动鼠标自动停止",
                                         variable=self.mouse_watch, command=self.persist,
                                         font=("Microsoft YaHei", 9), anchor="w")
-        self.chk_mouse.grid(row=2, column=0, columnspan=2, sticky="ew")
-        # 次数/间隔：label 贴左、entry 贴右，共用统一右缘
-        tk.Label(self.click_frame, text="次数(0=无限)").grid(
-            row=3, column=0, sticky="e", padx=(0, 6))
-        self.e_limit = tk.Entry(self.click_frame, width=10)
+        self.chk_mouse.grid(row=2, column=0, columnspan=2, sticky="w")
+        # 次数/间隔：label 和 entry 都贴左基准，用一个子帧统一左缘
+        forms = tk.Frame(self.click_frame)
+        forms.grid(row=3, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        tk.Label(forms, text="次数(0=无限)").grid(row=0, column=0, sticky="w", padx=(0, 6))
+        self.e_limit = tk.Entry(forms, width=8)
         self.e_limit.insert(0, cfg['limit'])
         self.e_limit.bind("<KeyRelease>", lambda e: self.persist())
-        self.e_limit.grid(row=3, column=1, sticky="ew")
-        tk.Label(self.click_frame, text="间隔(ms)").grid(
-            row=4, column=0, sticky="e", padx=(0, 6), pady=4)
-        self.e_delay = tk.Entry(self.click_frame, width=10)
+        self.e_limit.grid(row=0, column=1, sticky="w")
+        tk.Label(forms, text="间隔(ms)").grid(row=1, column=0, sticky="w", padx=(0, 6), pady=4)
+        self.e_delay = tk.Entry(forms, width=8)
         self.e_delay.insert(0, cfg['delay'])
         self.e_delay.bind("<KeyRelease>", lambda e: self.persist())
-        self.e_delay.grid(row=4, column=1, sticky="ew", pady=4)
+        self.e_delay.grid(row=1, column=1, sticky="w", pady=4)
 
         # 行 1：按住按键模式控件（与 click_frame 同格，互斥显示）
         self.hold_frame = tk.Frame(self.full_frame)
@@ -246,9 +250,11 @@ class AutoClicker:
         self.lbl_key = tk.Label(hf, text="按键：%s" % vk_name(self.hold_vk), fg="#080",
                                 font=("Microsoft YaHei", 9), anchor="w")
         self.lbl_key.grid(row=0, column=1, sticky="w", padx=(BTN_GAP // 2, 0))
-        tk.Label(self.hold_frame, text="按住不放直到停止，鼠标移动不影响",
-                 fg="#888", font=("Microsoft YaHei", 8)).grid(
-                     row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        self.chk_hold_mouse = tk.Checkbutton(self.hold_frame, text="动鼠标自动停止",
+                                             variable=self.hold_mouse_watch,
+                                             command=self.persist,
+                                             font=("Microsoft YaHei", 9), anchor="w")
+        self.chk_hold_mouse.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
         if cfg['mode'] == 'click':
             self.hold_frame.grid_remove()
         else:
@@ -305,6 +311,7 @@ class AutoClicker:
             'hold_vk': self.hold_vk,
             'hotkey': self.hotkey,
             'mouse_watch': self.mouse_watch.get(),
+            'hold_mouse_watch': self.hold_mouse_watch.get(),
             'limit': self.e_limit.get() or '0',
             'delay': self.e_delay.get() or '500',
         }
@@ -520,6 +527,7 @@ class AutoClicker:
             self.refresh_buttons()
             if self.mode.get() == "hold":
                 try:
+                    self.hold_base = get_cursor_pos()   # 记录起始鼠标位置作判定基准
                     key_down(self.hold_vk)
                     self.holding = True
                 except Exception as exc:
@@ -542,17 +550,24 @@ class AutoClicker:
         self.refresh_buttons()
 
     def hold_loop(self):
-        # 周期性重发 KEYDOWN：部分游戏只在收到新的按下信号时推进动作，
-        # 单纯一次 KEYDOWN 长按会被当成「按下后没变化」。重发前先松开避免卡键。
+        # 每 20ms 检测鼠标 + 每 250ms 重发 KEYDOWN（部分游戏需要重复按下信号）
+        last_repress = time.monotonic()
         while self.running:
-            time.sleep(0.25)
-            if not self.running:
-                break
-            try:
-                key_up(self.hold_vk)
-                key_down(self.hold_vk)
-            except Exception:
-                pass
+            if self.hold_mouse_watch.get() and hasattr(self, 'hold_base'):
+                mx, my = get_cursor_pos()
+                bx, by = self.hold_base
+                if abs(mx - bx) > MOUSE_MOVE_THRESHOLD or abs(my - by) > MOUSE_MOVE_THRESHOLD:
+                    self.root.after(0, lambda: self.stop("mouse"))
+                    return
+            now = time.monotonic()
+            if now - last_repress >= 0.25:
+                last_repress = now
+                try:
+                    key_up(self.hold_vk)
+                    key_down(self.hold_vk)
+                except Exception:
+                    pass
+            time.sleep(0.02)
 
     def click_loop(self):
         while self.running:
