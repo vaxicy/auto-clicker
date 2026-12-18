@@ -5,7 +5,7 @@
 - 两种模式：
   · 鼠标点击：框选区域，按间隔点中心，动鼠标可自动停
   · 按住按键：游戏式分配任意键（点按钮→按任意键），KEYDOWN 持续按住，停止释放
-- 热键可分配：开始/暂停键、停止键都能自己分配（默认 F8/F9），避免和系统热键冲突
+- 单一开关键：开始/停止合并成一个可分配键（默认 F8），按一下开、再按一下停
 - 动鼠标自动停止：只对鼠标点击模式生效
 - 配置持久化：按键/模式/次数/间隔存到用户目录 .auto-clicker/settings.json，重开自动恢复
 - 按键释放：停止/暂停/关窗/异常退出都发 KEYUP，防止键卡在游戏里
@@ -26,7 +26,6 @@ MOUSEEVENTF_LEFTUP = 0x0004
 KEYEVENTF_KEYUP = 0x0002
 
 VK_F8 = 0x77
-VK_F9 = 0x78
 VK_ESC = 0x1B
 
 MOUSE_MOVE_THRESHOLD = 10          # 鼠标离开点击中心多少像素算「用户动手了」
@@ -42,8 +41,7 @@ CONFIG_FILE = os.path.join(CONFIG_DIR, 'settings.json')
 DEFAULTS = {
     'mode': 'click',
     'hold_vk': 0x20,        # 空格
-    'hotkey_toggle': VK_F8,
-    'hotkey_stop': VK_F9,
+    'hotkey': VK_F8,        # 开关键（开始/停止合一）
     'mouse_watch': True,
     'limit': '0',
     'delay': '500',
@@ -56,18 +54,21 @@ def load_config():
     try:
         with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
             saved = json.load(f)
-        if isinstance(saved, dict):
-            for k in DEFAULTS:
-                if k in saved:
-                    cfg[k] = saved[k]
+        if not isinstance(saved, dict):
+            saved = {}
     except (OSError, ValueError):
-        pass
-    # 三键互斥 + ESC 保留：冲突时回退默认，避免恢复出打架的配置
-    keys = [cfg.get('hold_vk'), cfg.get('hotkey_toggle'), cfg.get('hotkey_stop')]
-    if (any(v == VK_ESC for v in keys) or len(set(keys)) != 3
+        saved = {}
+    for k in DEFAULTS:
+        if k in saved:
+            cfg[k] = saved[k]
+    # 迁移旧配置：hotkey_toggle + hotkey_stop -> 单一 hotkey（保留原开始键）
+    if 'hotkey' not in saved and 'hotkey_toggle' in saved:
+        cfg['hotkey'] = saved['hotkey_toggle']
+    # 两键互斥 + ESC 保留：冲突时回退默认
+    keys = [cfg.get('hold_vk'), cfg.get('hotkey')]
+    if (any(v == VK_ESC for v in keys) or len(set(keys)) != 2
             or not all(isinstance(v, int) and 1 <= v <= 254 for v in keys)):
-        cfg['hold_vk'], cfg['hotkey_toggle'], cfg['hotkey_stop'] = (
-            DEFAULTS['hold_vk'], DEFAULTS['hotkey_toggle'], DEFAULTS['hotkey_stop'])
+        cfg['hold_vk'], cfg['hotkey'] = DEFAULTS['hold_vk'], DEFAULTS['hotkey']
     if cfg.get('mode') not in ('click', 'hold'):
         cfg['mode'] = DEFAULTS['mode']
     cfg['mouse_watch'] = bool(cfg.get('mouse_watch', True))
@@ -125,11 +126,14 @@ def do_click(x, y):
 
 
 def key_down(vk):
-    user32.keybd_event(vk, 0, 0, 0)
+    # 必须带真实扫描码：很多游戏按扫描码识别按键，scan=0 会被直接忽略
+    scan = user32.MapVirtualKeyW(vk, 0) & 0xFF
+    user32.keybd_event(vk, scan, 0, 0)
 
 
 def key_up(vk):
-    user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+    scan = user32.MapVirtualKeyW(vk, 0) & 0xFF
+    user32.keybd_event(vk, scan, KEYEVENTF_KEYUP, 0)
 
 
 class AutoClicker:
@@ -154,11 +158,10 @@ class AutoClicker:
         self.mouse_watch = tk.BooleanVar(value=cfg['mouse_watch'])
         self.mode = tk.StringVar(value=cfg['mode'])   # click / hold
         self.hold_vk = cfg['hold_vk']                  # 按住键
-        self.hotkey_toggle = cfg['hotkey_toggle']      # 开始/暂停键
-        self.hotkey_stop = cfg['hotkey_stop']          # 停止键
+        self.hotkey = cfg['hotkey']                    # 开关键（开始/停止）
         self.holding = False
         self.capturing = False
-        self.capture_target = None                     # hold / toggle / stop
+        self.capture_target = None                     # hold / hotkey
         atexit.register(self.release_key)
 
         # ---- 自绘标题栏（左右边距一致）----
@@ -251,23 +254,15 @@ class AutoClicker:
         else:
             self.click_frame.grid_remove()
 
-        # 行 1.5：热键分配（两种模式都显示，统一双列）
+        # 行 5：开关键分配（开始/停止合一，两种模式都显示）
         hkf = tk.Frame(self.full_frame)
         hkf.grid(row=5, column=0, sticky="ew", pady=(8, 0))
-        hkf.columnconfigure(0, weight=1)
-        hkf.columnconfigure(1, weight=1)
-        self.btn_assign_toggle = tk.Button(hkf, text="⌨ 开始键",
-                                           command=lambda: self.start_capture("toggle"))
-        self.btn_assign_toggle.grid(row=0, column=0, sticky="ew", padx=(0, BTN_GAP // 2))
-        self.lbl_toggle_key = tk.Label(hkf, text=vk_name(self.hotkey_toggle), fg="#080",
-                                       font=("Microsoft YaHei", 9), anchor="w")
-        self.lbl_toggle_key.grid(row=1, column=0, sticky="w", padx=(BTN_GAP // 2, 0))
-        self.btn_assign_stop = tk.Button(hkf, text="⌨ 停止键",
-                                         command=lambda: self.start_capture("stop"))
-        self.btn_assign_stop.grid(row=0, column=1, sticky="ew", padx=(BTN_GAP // 2, 0))
-        self.lbl_stop_key = tk.Label(hkf, text=vk_name(self.hotkey_stop), fg="#080",
-                                     font=("Microsoft YaHei", 9), anchor="w")
-        self.lbl_stop_key.grid(row=1, column=1, sticky="w", padx=(BTN_GAP // 2, 0))
+        self.btn_assign_key = tk.Button(hkf, text="⌨ 分配开关键",
+                                        command=lambda: self.start_capture("hotkey"))
+        self.btn_assign_key.pack(side="left")
+        self.lbl_hotkey = tk.Label(hkf, text=vk_name(self.hotkey), fg="#080",
+                                   font=("Microsoft YaHei", 9, "bold"))
+        self.lbl_hotkey.pack(side="left", padx=8)
 
         # 行 6：控制按钮（等宽双列）
         bf = tk.Frame(self.full_frame)
@@ -306,8 +301,7 @@ class AutoClicker:
         return {
             'mode': self.mode.get(),
             'hold_vk': self.hold_vk,
-            'hotkey_toggle': self.hotkey_toggle,
-            'hotkey_stop': self.hotkey_stop,
+            'hotkey': self.hotkey,
             'mouse_watch': self.mouse_watch.get(),
             'limit': self.e_limit.get() or '0',
             'delay': self.e_delay.get() or '500',
@@ -342,26 +336,23 @@ class AutoClicker:
             self.click_frame.grid()
         self.root.after(0, self.fit_window)
 
-    # ---------- 游戏式按键捕获（hold / toggle / stop 三目标互斥）----------
+    # ---------- 游戏式按键捕获（hold / hotkey 两目标互斥）----------
     def start_capture(self, target):
         if self.capturing:
             return
         self.capturing = True
         self.capture_target = target
-        btn = {"hold": self.btn_assign, "toggle": self.btn_assign_toggle,
-               "stop": self.btn_assign_stop}[target]
+        btn = {"hold": self.btn_assign, "hotkey": self.btn_assign_key}[target]
         btn.config(text="请按任意键…")
         threading.Thread(target=self.capture_loop, daemon=True).start()
 
     def reserved_vks(self):
-        """分配某键时要跳过的键：ESC 保留 + 另外两个已占用的键。"""
-        used = {VK_ESC, self.hold_vk, self.hotkey_toggle, self.hotkey_stop}
+        """分配某键时要跳过的键：ESC 保留 + 另一个已占用的键。"""
+        used = {VK_ESC, self.hold_vk, self.hotkey}
         if self.capture_target == "hold":
             used.discard(self.hold_vk)
-        elif self.capture_target == "toggle":
-            used.discard(self.hotkey_toggle)
-        elif self.capture_target == "stop":
-            used.discard(self.hotkey_stop)
+        else:
+            used.discard(self.hotkey)
         return used
 
     def capture_loop(self):
@@ -386,10 +377,8 @@ class AutoClicker:
                 target = self.capture_target
                 if target == "hold":
                     self.hold_vk = vk
-                elif target == "toggle":
-                    self.hotkey_toggle = vk
                 else:
-                    self.hotkey_stop = vk
+                    self.hotkey = vk
                 self.capturing = False
                 self.root.after(0, lambda t=target, v=vk: self.on_captured(t, v))
                 return
@@ -400,12 +389,9 @@ class AutoClicker:
         if target == "hold":
             self.lbl_key.config(text="按键：%s" % name, fg="#080")
             self.btn_assign.config(text="⌨ 分配按键")
-        elif target == "toggle":
-            self.lbl_toggle_key.config(text=name)
-            self.btn_assign_toggle.config(text="⌨ 开始键")
         else:
-            self.lbl_stop_key.config(text=name)
-            self.btn_assign_stop.config(text="⌨ 停止键")
+            self.lbl_hotkey.config(text=name)
+            self.btn_assign_key.config(text="⌨ 分配开关键")
         self.refresh_buttons()
         self.persist()
         self.root.after(0, self.fit_window)
@@ -453,25 +439,20 @@ class AutoClicker:
             text = "▶ 开始"
         self.btn_toggle.config(text=text)
         self.btn_toggle_bar.config(text=text)
-        self.lbl_hint.config(text="%s 开始/暂停 · %s 停止" % (
-            vk_name(self.hotkey_toggle), vk_name(self.hotkey_stop)))
+        self.lbl_hint.config(text="%s 开/停 · 按钮也可控制" % vk_name(self.hotkey))
 
-    # ---------- 热键（变量化 + 捕获期间防抖）----------
+    # ---------- 热键（单一开关键 + 捕获期间防抖）----------
     def hotkey_loop(self):
-        toggle_latch = stop_latch = False
+        latch = False
         while not self.stop_hotkey:
             if self.capturing:
-                toggle_latch = stop_latch = True   # 捕获时吞掉热键，避免边分配边触发
+                latch = True           # 捕获时吞掉热键，避免边分配边触发
                 time.sleep(0.05)
                 continue
-            t = key_pressed(self.hotkey_toggle)
-            if t and not toggle_latch:
+            pressed = key_pressed(self.hotkey)
+            if pressed and not latch:
                 self.root.after(0, self.toggle)
-            toggle_latch = t
-            s = key_pressed(self.hotkey_stop)
-            if s and not stop_latch:
-                self.root.after(0, self.stop)
-            stop_latch = s
+            latch = pressed
             time.sleep(0.05)
 
     # ---------- 框选 ----------
@@ -559,8 +540,17 @@ class AutoClicker:
         self.refresh_buttons()
 
     def hold_loop(self):
+        # 周期性重发 KEYDOWN：部分游戏只在收到新的按下信号时推进动作，
+        # 单纯一次 KEYDOWN 长按会被当成「按下后没变化」。重发前先松开避免卡键。
         while self.running:
-            time.sleep(0.05)
+            time.sleep(0.25)
+            if not self.running:
+                break
+            try:
+                key_up(self.hold_vk)
+                key_down(self.hold_vk)
+            except Exception:
+                pass
 
     def click_loop(self):
         while self.running:
