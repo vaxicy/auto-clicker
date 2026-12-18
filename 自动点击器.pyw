@@ -45,6 +45,8 @@ DEFAULTS = {
     'mouse_watch': True,        # 点击模式：动鼠标停止
     'hold_key_watch': False,    # 按住模式：按任意键停止（默认关）
     'hold_mouse_watch': False,  # 按住模式：动鼠标停止（默认关）
+    'repeat_press': False,      # 按住模式：重复按下（装袋类按下沿动作）
+    'repeat_interval': '300',   # 连按间隔 ms
     'limit': '0',
     'delay': '500',
 }
@@ -76,6 +78,8 @@ def load_config():
     cfg['mouse_watch'] = bool(cfg.get('mouse_watch', True))
     cfg['hold_key_watch'] = bool(cfg.get('hold_key_watch', False))
     cfg['hold_mouse_watch'] = bool(cfg.get('hold_mouse_watch', False))
+    cfg['repeat_press'] = bool(cfg.get('repeat_press', False))
+    cfg['repeat_interval'] = str(cfg.get('repeat_interval', '300'))
     cfg['limit'] = str(cfg.get('limit', '0'))
     cfg['delay'] = str(cfg.get('delay', '500'))
     return cfg
@@ -109,6 +113,52 @@ class POINT(ctypes.Structure):
     _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
 
 
+# SendInput 结构体（键盘事件，带扫描码，对游戏输入兼容性比 keybd_event 好）
+ULONG_PTR = ctypes.c_ulonglong if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_ulong
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", ctypes.c_ushort), ("wScan", ctypes.c_ushort),
+                ("dwFlags", ctypes.c_ulong), ("time", ctypes.c_ulong),
+                ("dwExtraInfo", ULONG_PTR)]
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", ctypes.c_long), ("dy", ctypes.c_long),
+                ("mouseData", ctypes.c_ulong), ("dwFlags", ctypes.c_ulong),
+                ("time", ctypes.c_ulong), ("dwExtraInfo", ULONG_PTR)]
+
+
+class HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [("uMsg", ctypes.c_ulong), ("wParamL", ctypes.c_ushort),
+                ("wParamH", ctypes.c_ushort)]
+
+
+class INPUTUNION(ctypes.Union):
+    # MOUSEINPUT 撑到 32 字节，INPUT 才是 Windows 要求的 40 字节
+    _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT), ("hi", HARDWAREINPUT)]
+
+
+class INPUT(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_ulong), ("u", INPUTUNION)]
+
+
+INPUT_KEYBOARD = 1
+KEYEVENTF_SCANCODE = 0x0008
+
+
+def send_key(vk, up):
+    """用 SendInput 发按键，同时带 VK 和真实扫描码。"""
+    scan = user32.MapVirtualKeyW(vk, 0) & 0xFF
+    flags = (KEYEVENTF_KEYUP | KEYEVENTF_SCANCODE) if up else KEYEVENTF_SCANCODE
+    inp = INPUT()
+    inp.type = INPUT_KEYBOARD
+    inp.u.ki.wVk = vk
+    inp.u.ki.wScan = scan
+    inp.u.ki.dwFlags = flags
+    user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+
 def key_pressed(vk):
     return (user32.GetAsyncKeyState(vk) & 0x8000) != 0
 
@@ -130,14 +180,11 @@ def do_click(x, y):
 
 
 def key_down(vk):
-    # 必须带真实扫描码：很多游戏按扫描码识别按键，scan=0 会被直接忽略
-    scan = user32.MapVirtualKeyW(vk, 0) & 0xFF
-    user32.keybd_event(vk, scan, 0, 0)
+    send_key(vk, up=False)
 
 
 def key_up(vk):
-    scan = user32.MapVirtualKeyW(vk, 0) & 0xFF
-    user32.keybd_event(vk, scan, KEYEVENTF_KEYUP, 0)
+    send_key(vk, up=True)
 
 
 class AutoClicker:
@@ -162,6 +209,7 @@ class AutoClicker:
         self.mouse_watch = tk.BooleanVar(value=cfg['mouse_watch'])
         self.hold_key_watch = tk.BooleanVar(value=cfg['hold_key_watch'])
         self.hold_mouse_watch = tk.BooleanVar(value=cfg['hold_mouse_watch'])
+        self.repeat_press = tk.BooleanVar(value=cfg['repeat_press'])
         self.mode = tk.StringVar(value=cfg['mode'])   # click / hold
         self.hold_vk = cfg['hold_vk']                  # 按住键
         self.hotkey = cfg['hotkey']                    # 开关键（开始/停止）
@@ -262,6 +310,20 @@ class AutoClicker:
                                              command=self.persist,
                                              font=("Microsoft YaHei", 9), anchor="w")
         self.chk_hold_mouse.grid(row=2, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        self.chk_repeat = tk.Checkbutton(self.hold_frame, text="重复按下（装袋用）",
+                                         variable=self.repeat_press, command=self.persist,
+                                         font=("Microsoft YaHei", 9), anchor="w")
+        self.chk_repeat.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        rep = tk.Frame(self.hold_frame)
+        rep.grid(row=4, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        tk.Label(rep, text="连按间隔(ms)").grid(row=0, column=0, sticky="w", padx=(0, 6))
+        self.e_repeat_interval = tk.Entry(rep, width=8)
+        self.e_repeat_interval.insert(0, cfg['repeat_interval'])
+        self.e_repeat_interval.bind("<KeyRelease>", lambda e: self.persist())
+        self.e_repeat_interval.grid(row=0, column=1, sticky="w")
+        tk.Label(self.hold_frame, text="松开 60ms 再按下，适合按 E 装袋",
+                 fg="#888", font=("Microsoft YaHei", 8)).grid(
+                     row=5, column=0, columnspan=2, sticky="w", pady=(4, 0))
         if cfg['mode'] == 'click':
             self.hold_frame.grid_remove()
         else:
@@ -320,6 +382,8 @@ class AutoClicker:
             'mouse_watch': self.mouse_watch.get(),
             'hold_key_watch': self.hold_key_watch.get(),
             'hold_mouse_watch': self.hold_mouse_watch.get(),
+            'repeat_press': self.repeat_press.get(),
+            'repeat_interval': self.e_repeat_interval.get() or '300',
             'limit': self.e_limit.get() or '0',
             'delay': self.e_delay.get() or '500',
         }
@@ -558,10 +622,12 @@ class AutoClicker:
         self.refresh_buttons()
 
     def hold_loop(self):
-        # 每 20ms 检测「按任意键」和「动鼠标」两种停止方式 + 每 250ms 重发 KEYDOWN。
+        # 每 20ms 检测「按任意键」和「动鼠标」两种停止方式。
+        # 纯长按：每 250ms 重发 KEYDOWN（up 紧接 down，不松开）。
+        # 重复按下（装袋用）：每连按间隔发 KEYUP → 松开 60ms → KEYDOWN，制造按下沿。
         # 按键检测必须排除按住键本身和开关键：程序自己在发它们的 KEYDOWN，
         # 算进去会刚启动就自触发停止。
-        last_repress = time.monotonic()
+        last_cycle = time.monotonic()
         seen = set()
         while self.running:
             if self.hold_mouse_watch.get() and getattr(self, 'hold_base', None):
@@ -582,13 +648,28 @@ class AutoClicker:
             else:
                 seen.clear()
             now = time.monotonic()
-            if now - last_repress >= 0.25:
-                last_repress = now
+            if self.repeat_press.get():
                 try:
-                    key_up(self.hold_vk)
-                    key_down(self.hold_vk)
-                except Exception:
-                    pass
+                    gap = max(100, int(self.e_repeat_interval.get() or 300)) / 1000.0
+                except ValueError:
+                    gap = 0.3
+                if now - last_cycle >= gap:
+                    last_cycle = now
+                    try:
+                        key_up(self.hold_vk)
+                        time.sleep(0.06)          # 明确松开 60ms，让游戏看到抬起
+                        if self.running:
+                            key_down(self.hold_vk)
+                    except Exception:
+                        pass
+            else:
+                if now - last_cycle >= 0.25:
+                    last_cycle = now
+                    try:
+                        key_up(self.hold_vk)
+                        key_down(self.hold_vk)
+                    except Exception:
+                        pass
             time.sleep(0.02)
 
     def click_loop(self):
